@@ -1,8 +1,10 @@
-# Run the Spring Shield Investigator
+# Spring Shield Investigator and Reviewer
+
+**Start with the [two-agent Groq run guide](../README.md).** The worker and direct commands now run both agents. The orchestrator owns all RabbitMQ communication.
 
 The Investigator reads cases and rules from Shield. **A rule version** is the exact revision Shield used to make a decision. **A case revision** is a saved snapshot of what was known about a case. New evidence can produce a new snapshot and a new report.
 
-RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and reports on the PC running the Investigator. Ollama runs the Qwen model locally. The event lookup includes the exact evaluated rule versions when they fit in the model's input. The model can use smaller rule lookups for larger cases. The model selects evidence record IDs separately. Only the selected evidence contents are sent to it. A proposed rule revision is saved in the report for human review.
+RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and reports on the PC running the Investigator. Ollama runs the Qwen model locally. The event lookup includes the exact evaluated rule versions when they fit in the model's input. The model can use smaller rule lookups for larger cases. The model selects evidence record IDs separately. The Investigator receives selected evidence. The separate Reviewer receives the full original scoped case, including evidence and evaluated rules within the review budget. A proposed rule revision is saved in the report for human review.
 
 ## Open the project on your PC
 
@@ -33,7 +35,7 @@ RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and 
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
 
-   The environment is a folder containing the project's Python setup. The package it installs is Pika, which lets Python talk to RabbitMQ.
+   The environment is a folder containing the project's Python setup. Run the pip install command above even for an existing environment to add LangGraph and SQLite checkpoints.
 
 2. In the Windows Start menu, open **Ollama**. Then check the available model from PowerShell.
 
@@ -41,7 +43,7 @@ RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and 
    (Invoke-RestMethod 'http://127.0.0.1:11434/api/tags').models | Select-Object name
    ```
 
-   If the command cannot connect, give Ollama a moment to start and try again. On this PC, the model was downloaded already. If `qwen3:8b` is missing, download it.
+   If the command cannot connect, give Ollama a moment to start and try again. If `qwen3:8b` is missing, download it.
 
    ```powershell
    ollama pull qwen3:8b
@@ -137,7 +139,7 @@ For a different broker, set `INVESTIGATOR_AMQP_URL` in the publisher and worker 
 
 ## Switch between Ollama, Groq, and OpenRouter
 
-The Investigator uses Ollama unless you select a different provider. Groq and OpenRouter run the model on their servers. Start with the fictional cases below. An investigation sends its selected case records to the provider you choose.
+The Investigator uses Ollama unless you select a different provider. Groq and OpenRouter run the model on their servers. Start with the fictional cases below. Hosted review sends the full scoped case and its evaluated rules to the selected provider. Use authorized data only.
 
 From the Investigator folder, pick one provider in PowerShell. Enter its API key when asked. The command hides the key while you type and keeps it in this terminal session.
 
@@ -177,7 +179,7 @@ These tests check the original 120 rule inputs, intake of a new application, cas
 
 ## Where the code lives
 
-- `agent.py` receives RabbitMQ messages and starts investigations.
+- `agent.py` forwards existing commands to the LangGraph orchestrator in ../orchestrator.
 - `contract.py` validates incoming JSON.
 - `storage.py` keeps the exact rule versions, case snapshots, and reports.
 - `investigation.py` provides Qwen's tools and checks its report and draft.
