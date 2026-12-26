@@ -1,8 +1,10 @@
-# Run the Spring Shield Investigator
+# Spring Shield Investigator and Reviewer
+
+**Start with the [two-agent Groq run guide](../README.md).** The worker and direct commands now run both agents. The orchestrator owns all RabbitMQ communication.
 
 The Investigator reads cases and rules from Shield. **A rule version** is the exact revision Shield used to make a decision. **A case revision** is a saved snapshot of what was known about a case. New evidence can produce a new snapshot and a new report.
 
-RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and reports on the PC running the Investigator. Ollama runs the Qwen model locally. The event lookup includes the exact evaluated rule versions when they fit in the model's input. The model can use smaller rule lookups for larger cases. The model selects evidence record IDs separately. Only the selected evidence contents are sent to it. A proposed rule revision is saved in the report for human review.
+RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and reports on the PC running the Investigator. Ollama runs the Qwen model locally. The event lookup includes the exact evaluated rule versions when they fit in the model's input. The model can use smaller rule lookups for larger cases. The model selects evidence record IDs separately. The Investigator receives selected evidence. The separate Reviewer receives the full original scoped case, including evidence and evaluated rules within the review budget. A proposed rule revision is saved in the report for human review.
 
 ## Open the project on your PC
 
@@ -33,7 +35,7 @@ RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and 
    .\.venv\Scripts\python.exe -m pip install -r requirements.txt
    ```
 
-   The environment is a folder containing the project's Python setup. The package it installs is Pika, which lets Python talk to RabbitMQ.
+   The environment is a folder containing the project's Python setup. Run the pip install command above even for an existing environment to add LangGraph and SQLite checkpoints.
 
 2. In the Windows Start menu, open **Ollama**. Then check the available model from PowerShell.
 
@@ -41,7 +43,7 @@ RabbitMQ carries messages. SQLite stores the rule versions, case revisions, and 
    (Invoke-RestMethod 'http://127.0.0.1:11434/api/tags').models | Select-Object name
    ```
 
-   If the command cannot connect, give Ollama a moment to start and try again. On this PC, the model was downloaded already. If `qwen3:8b` is missing, download it.
+   If the command cannot connect, give Ollama a moment to start and try again. If `qwen3:8b` is missing, download it.
 
    ```powershell
    ollama pull qwen3:8b
@@ -135,6 +137,38 @@ For continuous work, run `agent.py worker` without `--once`. If the case or a ru
 
 For a different broker, set `INVESTIGATOR_AMQP_URL` in the publisher and worker environments. Configure credentials and queue permissions for the shared broker. The included Compose setup binds to your PC and is intended for local work. The Java Shield team still needs to connect its own publisher to this format.
 
+## Switch between Ollama, Groq, and OpenRouter
+
+The Investigator uses Ollama unless you select a different provider. Groq and OpenRouter run the model on their servers. Start with the fictional cases below. Hosted review sends the full scoped case and its evaluated rules to the selected provider. Use authorized data only.
+
+From the Investigator folder, pick one provider in PowerShell. Enter its API key when asked. The command hides the key while you type and keeps it in this terminal session.
+
+**Groq** uses `openai/gpt-oss-20b` by default. [Create a Groq key](https://console.groq.com/keys)
+
+```powershell
+$env:GROQ_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Groq API key' -AsSecureString)).Password
+$investigatorProvider = 'groq'
+```
+
+**OpenRouter** uses `openrouter/free` by default. It only accepts the free router or model IDs ending in `:free`. [Create an OpenRouter key](https://openrouter.ai/settings/keys)
+
+```powershell
+$env:OPENROUTER_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'OpenRouter API key' -AsSecureString)).Password
+$investigatorProvider = 'openrouter'
+```
+
+**Automatic switch:** Set `$investigatorProvider = 'groq-first'` with just your Groq key. OpenRouter is optional. Without its key, the worker uses only Groq and follows the usual retry policy on rate limits. With both keys, if Groq returns HTTP 429 (a usage limit), the Investigator retries that request using `openrouter/free` and keeps using OpenRouter until you restart the worker or start a new direct run. Other errors, such as an invalid key, are reported as errors.
+
+Run the same case with the provider you selected. Use a fresh database each time you compare models. An existing database can return an earlier report for the same case revision.
+
+```powershell
+$investigatorDb = ".\runtime\$investigatorProvider-$(Get-Date -Format 'yyyyMMdd-HHmmss').sqlite3"
+.\.venv\Scripts\python.exe agent.py --database $investigatorDb seed
+.\.venv\Scripts\python.exe agent.py --database $investigatorDb --provider $investigatorProvider direct finance-partial-delivery
+```
+
+Look for the `model` field in the report to confirm the selected provider. To use RabbitMQ, pass the same `--provider` option to `worker --once`. Return to local mode with `--provider ollama`.
+
 ## Check the automated tests
 
 ```powershell
@@ -145,7 +179,7 @@ These tests check the original 120 rule inputs, intake of a new application, cas
 
 ## Where the code lives
 
-- `agent.py` receives RabbitMQ messages and starts investigations.
+- `agent.py` forwards existing commands to the LangGraph orchestrator in ../orchestrator.
 - `contract.py` validates incoming JSON.
 - `storage.py` keeps the exact rule versions, case snapshots, and reports.
 - `investigation.py` provides Qwen's tools and checks its report and draft.
