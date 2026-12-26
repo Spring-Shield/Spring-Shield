@@ -1,4 +1,6 @@
 """One checkpointed LangGraph thread per company, application, case and revision."""
+import sqlite3
+from contextlib import closing
 from typing import TypedDict
 from uuid import NAMESPACE_URL, uuid5
 
@@ -54,6 +56,8 @@ def workflow(store, investigator, reviewer, saver):
         result = {**state["proposal"], "investigation_id": state["investigation_id"],
                   "corrections": state["corrections"], "history": state["history"],
                   "review": state["verdict"], "status": status, "requires_admin": True}
+        # Keep raw model wording inside the history, outside the final finding.
+        result.pop("model_finding", None)
         # An unapproved draft is available only in the audit history.
         if decision != "approved":
             result.update(rule_draft=None, outcome="needs_evidence" if decision == "needs_evidence"
@@ -76,6 +80,17 @@ def run_case(store, scope, incident_id, revision, investigator, reviewer):
     existing = store.reviewed(scope, incident_id, revision)
     if existing:
         return existing
+    # Serialize graph writers for this local DB, including across CLI processes.
+    # The sidecar transaction releases on process death without blocking case input.
+    with closing(sqlite3.connect(str(store.path) + ".workflow-lock", timeout=10)) as lock, lock:
+        lock.execute("BEGIN IMMEDIATE")
+        existing = store.reviewed(scope, incident_id, revision)
+        if existing:
+            return existing
+        return _resume(store, scope, incident_id, revision, investigator, reviewer)
+
+
+def _resume(store, scope, incident_id, revision, investigator, reviewer):
     thread = str(uuid5(NAMESPACE_URL, encode(["shield-review-v1", scope, incident_id, revision])))
     config = {"configurable": {"thread_id": thread}}
     initial = {"scope": scope, "incident_id": incident_id, "revision": revision,

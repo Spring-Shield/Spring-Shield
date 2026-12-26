@@ -319,6 +319,8 @@ def propose(store, scope, incident_id, revision, chat, feedback=None):
         if draft is None:
             report = limited_report("The proposed change lacked evidence or changed unapproved parameters.")
     report.pop("draft")
+    # Keep the original wording available for the independent review.
+    model_finding = report["finding"]
     decisive = [item for item in event["evaluations"] if item.get("decisive")]
     if report["outcome"] != "needs_evidence":
         finding = f"Shield recorded the decision '{event['decision']}'."
@@ -335,4 +337,5 @@ def propose(store, scope, incident_id, revision, chat, feedback=None):
         "scope": scope, "incident_id": incident_id, "revision": revision,
         "recorded_decision": event["decision"], "decisive_rules": decisive,
         "rules_examined": sorted(examined), **report, "rule_draft": draft,
+        "model_finding": model_finding,
     }

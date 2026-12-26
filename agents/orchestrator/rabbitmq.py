@@ -119,6 +119,7 @@ def worker(url, store, chat, reviewer, once, idle_timeout=120):
                 channel.connection.sleep(0.25)
                 continue
             report = handle_delivery(channel, pika, method.delivery_tag, properties, body, store, chat, reviewer)
+            idle_deadline = time.monotonic() + idle_timeout
             if report is not None:
                 print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
                 if once:

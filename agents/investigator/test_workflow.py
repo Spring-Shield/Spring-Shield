@@ -149,3 +149,51 @@ class WorkflowTests(unittest.TestCase):
             self.assertEqual(send.call_args.args[2], rabbitmq.ADMIN_QUEUE)
             self.assertEqual(json.loads(send.call_args.args[3])["report"], result)
             self.assertFalse(self.store.pending(result["investigation_id"]))
+
+    def test_concurrent_alerts_run_once(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(2) as pool:
+            futures = [pool.submit(self.run_work) for _ in range(2)]
+            first, second = (future.result() for future in futures)
+        self.assertEqual(first, second)
+        self.assertEqual(self.count, 1)
+        self.assertIn("model_finding", first["history"][0]["proposal"])
+        self.assertNotIn("model_finding", first)
+
+    def test_scoped_graph_threads(self):
+        for item in self.messages[:-1]:
+            self.store.put({**item, "scope": OTHER})
+        self.assertNotEqual(self.run_work()["investigation_id"],
+                            self.run_work(scope=OTHER)["investigation_id"])
+        self.assertEqual(self.count, 2)
+
+    def test_unusable_output_gets_two_repairs_without_model_approval(self):
+        def broken(messages, **options):
+            if "recommendation" in (options.get("schema") or {}).get("properties", {}):
+                return {"content": "bad report"}
+            return self.investigator(messages, **options)
+        result = run_case(self.store, SCOPE, "loan-042", 1, broken, self.reviewer)
+        self.assertEqual(result["status"], "corrections_exhausted")
+        self.assertEqual(self.count, 3)
+        self.reviewer.assert_not_called()
+
+    def test_generic_draft_is_only_a_proposal(self):
+        case = self.messages[3]
+        case["case"]["revision"] = 2
+        case["case"]["evaluations"][1]["version"] = 3
+        case["case"]["evidence"][0]["data"]["approved_days"] = 9
+        self.store.put(case)
+        chat = ScriptedChat(outcome="draft_rule", draft={
+            "rule_id": "loan-term", "base_version": 3, "changes": {"maximum_days": 9}})
+        result = run_case(self.store, SCOPE, "loan-042", 2, chat, self.reviewer)
+        self.assertEqual(result["rule_draft"]["status"], "draft")
+        self.assertEqual(self.store.latest("rule", SCOPE, "loan-term"), 3)
+        self.assertEqual(result["status"], "awaiting_admin_approval")
+
+    def test_untrusted_malformed_review_cannot_approve(self):
+        self.reviewer.return_value = {"content": json.dumps({
+            "decision": "approved", "reason": "ok", "evidence_ids": ["loan-request"],
+            "missing_evidence": ["proof"], "activate": True})}
+        with self.assertRaises(ModelError):
+            self.run_work()
+        self.assertFalse(self.store.inbox(SCOPE))
