@@ -37,6 +37,12 @@ class Store:
                     id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL,
                     PRIMARY KEY (kind, application, company, id, revision)
                 );
+                CREATE TABLE IF NOT EXISTS admin_inbox (
+                    investigation_id TEXT PRIMARY KEY, application TEXT NOT NULL, company TEXT NOT NULL,
+                    incident_id TEXT NOT NULL, revision INTEGER NOT NULL, data TEXT NOT NULL,
+                    sent INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE(application, company, incident_id, revision)
+                );
                 CREATE TABLE IF NOT EXISTS case_reports (
                     application TEXT NOT NULL, company TEXT NOT NULL, incident_id TEXT NOT NULL,
                     revision INTEGER NOT NULL, data TEXT NOT NULL,
@@ -91,3 +97,51 @@ class Store:
                 WHERE application = ? AND company = ? AND incident_id = ? AND revision = ?""",
                              key).fetchone()
         return json.loads(row[0])
+
+    def reviewed(self, scope, incident_id, revision):
+        with closing(self.connect()) as db:
+            row = db.execute("""SELECT data FROM admin_inbox WHERE application=? AND company=?
+                                AND incident_id=? AND revision=?""",
+                             (*scope_key(scope), incident_id, revision)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def finish_review(self, report):
+        """Commit the final result and local administrator handoff together."""
+        key = (*scope_key(report["scope"]), report["incident_id"], report["revision"])
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT data FROM admin_inbox WHERE investigation_id=?",
+                             (report["investigation_id"],)).fetchone()
+            if row:
+                return json.loads(row[0])
+            draft = report.get("rule_draft")
+            if draft:
+                latest = db.execute("""SELECT MAX(revision) FROM input_records
+                    WHERE kind='rule' AND application=? AND company=? AND id=?""",
+                                    (*key[:2], draft["id"])).fetchone()[0]
+                if latest != draft["base_version"]:
+                    report = {**report, "rule_draft": None, "status": "stale_draft",
+                              "outcome": "manual_review",
+                              "recommendation": "Rule changed during review. Recheck the latest version."}
+            data = encode(report)
+            db.execute("INSERT INTO admin_inbox VALUES (?, ?, ?, ?, ?, ?, 0)",
+                       (report["investigation_id"], *key, data))
+            db.execute("INSERT OR REPLACE INTO case_reports VALUES (?, ?, ?, ?, ?)", (*key, data))
+            return report
+
+    def pending(self, investigation_id):
+        with closing(self.connect()) as db:
+            return db.execute("SELECT 1 FROM admin_inbox WHERE investigation_id=? AND sent=0",
+                              (investigation_id,)).fetchone() is not None
+
+    def mark_sent(self, investigation_id):
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE admin_inbox SET sent=1 WHERE investigation_id=?", (investigation_id,))
+
+    def inbox(self, scope):
+        with closing(self.connect()) as db:
+            rows = db.execute("""SELECT data, sent FROM admin_inbox WHERE application=? AND company=?
+                                 ORDER BY rowid DESC""", scope_key(scope)).fetchall()
+        keys = ("incident_id", "revision", "status", "corrections", "investigation_id")
+        return [{**{k: report[k] for k in keys}, "published": bool(sent)}
+                for data, sent in rows for report in [json.loads(data)]]

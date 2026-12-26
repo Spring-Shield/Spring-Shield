@@ -97,7 +97,7 @@ class OllamaChat:
 
 def limited_report(finding):
     return {"finding": finding, "recommendation": "Collect the missing information and investigate again.",
-            "outcome": "needs_evidence", "evidence_ids": [], "draft": None}
+            "outcome": "needs_evidence", "evidence_ids": [], "draft": None, "validation_error": True}
 
 
 def tool_reply(call, records, seen, space):

@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from agent import FAILED_QUEUE, MAX_RETRIES, RETRY_QUEUE, handle_delivery
+import agent  # Set up the CLI module paths.
+from orchestrator.rabbitmq import FAILED_QUEUE, MAX_RETRIES, RETRY_QUEUE, handle_delivery
 from contract import ContractError, alert_message, parse_message, validate_message
 from investigation import ModelError, investigate
 from sample_data import fixture_messages
@@ -24,6 +25,11 @@ def workshop_messages():
 
 def tool(name, **args):
     return {"function": {"name": name, "arguments": args}}
+
+
+def approving_reviewer(messages, *, schema):
+    return {"content": json.dumps({"decision": "approved", "reason": "Supported by the loan request.",
+                                   "evidence_ids": ["loan-request"], "missing_evidence": []})}
 
 
 class ScriptedChat:
@@ -213,13 +219,13 @@ class StoreTests(unittest.TestCase):
         message = workshop_messages()[-1]
         body = json.dumps(message).encode()
         with redirect_stderr(StringIO()):
-            self.assertIsNone(handle_delivery(channel, pika, 4, None, body, self.store, ScriptedChat()))
+            self.assertIsNone(handle_delivery(channel, pika, 4, None, body, self.store, ScriptedChat(), approving_reviewer))
         self.assertEqual(channel.mock_calls[0].kwargs["routing_key"], RETRY_QUEUE)
         channel.basic_ack.assert_called_once_with(4)
         for index, record in enumerate(workshop_messages()[:-1], start=5):
-            handle_delivery(channel, pika, index, None, json.dumps(record).encode(), self.store, ScriptedChat())
+            handle_delivery(channel, pika, index, None, json.dumps(record).encode(), self.store, ScriptedChat(), approving_reviewer)
         report = handle_delivery(channel, pika, 9, SimpleNamespace(headers={"investigator_attempt": 1}),
-                                 body, self.store, ScriptedChat())
+                                 body, self.store, ScriptedChat(), approving_reviewer)
         self.assertEqual(report["outcome"], "no_change")
 
     def test_model_failure_retries_and_retry_limit_rejects(self):
@@ -228,10 +234,10 @@ class StoreTests(unittest.TestCase):
         model = Mock(side_effect=ModelError("offline"))
         body = json.dumps(workshop_messages()[-1]).encode()
         with redirect_stderr(StringIO()):
-            self.assertIsNone(handle_delivery(channel, pika, 1, None, body, self.store, model))
+            self.assertIsNone(handle_delivery(channel, pika, 1, None, body, self.store, model, approving_reviewer))
             self.assertIsNone(handle_delivery(channel, pika, 2,
                                               SimpleNamespace(headers={"investigator_attempt": MAX_RETRIES}),
-                                              body, self.store, model))
+                                              body, self.store, model, approving_reviewer))
         channel.basic_ack.assert_called_once_with(1)
         channel.basic_nack.assert_called_once_with(2, requeue=False)
         self.assertIsNone(self.store.report(SCOPE, "loan-042", 1))
