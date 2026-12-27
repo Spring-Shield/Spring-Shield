@@ -7,6 +7,7 @@ import sqlite3
 import sys
 
 from contract import alert_message, validate_scope
+from judge import judge_report
 from providers import PROVIDERS, make_chat
 from storage import ROOT, Store
 from .graph import run_case
@@ -44,6 +45,7 @@ def main():
     for name, help_text in (
         ("publish", "Send a stored case alert to RabbitMQ."),
         ("direct", "Investigate a stored case directly with the selected model."),
+        ("judge", "Independently grade all reviews of a stored case."),
         ("report", "Print a saved report for a case revision."),
     ):
         command = commands.add_parser(name, help=help_text)
@@ -83,7 +85,14 @@ def main():
         else:
             alert = case_alert(store, args, scope)
             revision = alert["revision"]
-            if args.command == "publish":
+            if args.command == "judge":
+                reviewed = store.reviewed(scope, args.incident_id, revision)
+                judge = make_chat(args.provider, args.model, args.ollama)
+                result = judge_report(store, scope, args.incident_id, revision, reviewed, judge)
+                print(json.dumps(result, indent=2))
+                if not result["all_passed"]:
+                    return 3
+            elif args.command == "publish":
                 publish(args.broker, [alert])
             elif args.command == "direct":
                 print(json.dumps(run_case(store, scope, args.incident_id, revision, chat, reviewer), indent=2,

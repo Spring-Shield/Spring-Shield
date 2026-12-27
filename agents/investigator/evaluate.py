@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import agent  # Same module paths as the worker.
 from investigation import ModelError
 from orchestrator.graph import run_case
+from judge import judge_report
 from providers import PROVIDERS, make_chat
 from sample_data import fixture_messages
 from storage import ROOT, Store
@@ -38,7 +39,7 @@ def errors(case, proposal):
     return problems
 
 
-def evaluate(investigator, reviewer, case_id=None):
+def evaluate(investigator, reviewer, case_id=None, judge=None):
     cases = json.loads((ROOT / "fixtures/incidents.json").read_text(encoding="utf-8"))
     selected = [c for c in cases if case_id is None or c["id"] == case_id]
     if not selected:
@@ -70,7 +71,15 @@ def evaluate(investigator, reviewer, case_id=None):
             row.update(first=first["outcome"], final=report["outcome"], first_match=not before,
                        final_match=not after, first_errors=before, final_errors=after,
                        corrections=report["corrections"], report=report)
-    return {"total": len(rows), "first_matches": sum(r["first_match"] for r in rows),
+            if judge is not None:
+                try:
+                    row["judge"] = judge_report(store, scopes[key], key, 1, report, judge)
+                except ModelError as exc:
+                    row["judge_error"] = str(exc)
+    return {"judge_requested": judge is not None,
+            "judge_passes": sum(r.get("judge", {}).get("all_passed", False) for r in rows),
+            "judge_errors": sum("judge_error" in r for r in rows),
+            "total": len(rows), "first_matches": sum(r["first_match"] for r in rows),
             "final_matches": sum(r["final_match"] for r in rows),
             "improved": sum(not r["first_match"] and r["final_match"] for r in rows),
             "regressed": sum(r["first_match"] and not r["final_match"] for r in rows),
@@ -81,13 +90,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=PROVIDERS, required=True)
     parser.add_argument("--case")
+    parser.add_argument("--judge-provider", choices=PROVIDERS)
+    parser.add_argument("--judge-model")
     parser.add_argument("--model", default=os.getenv("INVESTIGATOR_MODEL"))
     parser.add_argument("--reviewer-model", default=os.getenv("SHIELD_REVIEWER_MODEL"))
     args = parser.parse_args()
     url = os.getenv("INVESTIGATOR_OLLAMA_URL", "http://127.0.0.1:11434")
     try:
+        judge = (make_chat(args.judge_provider, args.judge_model, url)
+                 if args.judge_provider else None)
         result = evaluate(make_chat(args.provider, args.model, url),
-                          make_chat(args.provider, args.reviewer_model or args.model, url), args.case)
+                          make_chat(args.provider, args.reviewer_model or args.model, url), args.case, judge)
     except (ValueError, ModelError) as exc:
         parser.error(str(exc))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -99,7 +112,8 @@ def main():
               "final", row.get("final"), row.get("error") or row.get("final_errors") or "OK")
     print({k: v for k, v in result.items() if k != "cases"})
     print(path)
-    return int(result["final_matches"] != result["total"])
+    return int(result["final_matches"] != result["total"] or
+               (judge is not None and result["judge_passes"] != result["total"]))
 
 
 if __name__ == "__main__":
