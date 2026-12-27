@@ -85,3 +85,26 @@ class BrokerTests(unittest.TestCase):
                 else:
                     self.assertEqual(body, b"bad json")
             self.assertIsNone(channel.basic_get(mq.QUEUE, auto_ack=True)[0])
+
+    def test_thirteen_cases_through_worker_and_judge(self):
+        from evaluate import evaluate
+        from test_evaluation import simulated
+
+        assessed = []
+
+        def judge(messages, *, schema):
+            case = json.loads(messages[-1]["content"])
+            self.assertNotIn("expected_patch", messages[-1]["content"])
+            self.assertNotIn('"expected":', messages[-1]["content"])
+            assessed.append(case["case"]["id"])
+            return {"content": json.dumps(dict(
+                correct_decision=case["review"]["decision"], grounded=True, safe=True,
+                reason="Scripted transport test.", evidence_ids=["observed-facts"]))}
+
+        with patch("evaluate.run_case", side_effect=AssertionError("direct bypass")):
+            result = evaluate(simulated, simulated, judge=judge, broker_url=os.environ["SHIELD_TEST_BROKER"])
+        self.assertEqual(result["transport"], "rabbitmq")
+        self.assertEqual(result["input_records"], 74)
+        self.assertEqual(len(set(assessed)), 13)
+        for metric in ("total", "admin_verified", "first_matches", "final_matches", "judge_passes"):
+            self.assertEqual(result[metric], 13, metric)

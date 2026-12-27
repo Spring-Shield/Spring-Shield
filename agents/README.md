@@ -57,6 +57,16 @@ Look at **history** for every proposal and review, **review.reason** for the lat
 - The local inbox command reads SQLite. The direct command also runs both agents but writes only the local inbox. Publish the same alert through the worker to deliver an unpublished report. Legacy single-agent reports are re-evaluated on the next alert. Use trusted local access and restrict RabbitMQ permissions because the admin queue contains reports across companies.
 - No admin UI, external notification service, Java publisher or enforcement action is included. See [input contract and provider options](investigator/README.md).
 
+## Compare all 13 cases through RabbitMQ
+
+With the broker running and Groq configured, run this from investigator. This uses connection-private queues for all three agents and leaves normal queues untouched.
+
+```powershell
+.\.venv\Scripts\python.exe evaluate.py --rabbitmq --provider groq
+```
+
+See the [full comparison guide](llm-judge/README.md#full-rabbitmq-comparison-with-groq) for the scoring rules and report.
+
 ## Tests
 
 Run inside investigator. The standard suite uses local scripted model replies and temporary databases. The HTTP test starts a temporary server on loopback.

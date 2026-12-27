@@ -16,6 +16,19 @@ Use --model before judge to select a model. Omit --revision only when the latest
 
 The Judge gives its own decision, grounds its reasoning in evidence IDs, and flags unsafe advice. Python checks the citations and combines disagreement, grounding and safety into a grade. Uncertainty cannot count as a pass. final_grade covers the last review only. all_passed includes earlier attempts. The Judge can be wrong, especially when using the same model as the Reviewer. Have a human independently check disputed cases.
 
+## Full RabbitMQ comparison with Groq
+
+Run from the investigator folder with GROQ_API_KEY configured in your PowerShell session. Start Docker Desktop first. The default local broker listens on port 5673. For a different broker configure INVESTIGATOR_AMQP_URL.
+
+```powershell
+docker compose up -d --wait
+.\.venv\Scripts\python.exe evaluate.py --rabbitmq --provider groq
+```
+
+This starts the worker inside the evaluation process. No separate submit, seed, or worker command is needed. It uses private queues on the real broker, the normal delivery handler, the LangGraph workflow and a fresh SQLite database. It sends 61 rule versions and 13 case records, then an alert per selected incident. The worker sends each reviewed report to the isolated admin queue. The runner checks the message against the worker response and both saved copies before invoking the Judge. The Judge audits completed attempts and cannot change the report. Normal admin queues are untouched. Closing the test connection removes its private queues.
+
+The three roles default to Groq in this command. A deterministic reviewer check can resolve a case before a model request, for example when required evidence is missing. Model calls count against provider limits. Use --case finance-partial-delivery to limit the number of alerts. The comparison includes the first result, reviewed result, reference answer and Judge grade. Check admin_verified, model_errors and judge_errors before reading match counts. The JSON file in runtime persists after the test database is discarded. The standard direct mode below skips RabbitMQ.
+
 ## Compare with reference answers
 
 Start with a single fictional case. This uses a new temporary SQLite database and the actual LangGraph workflow. It does not send to RabbitMQ or the real administrator queue.
