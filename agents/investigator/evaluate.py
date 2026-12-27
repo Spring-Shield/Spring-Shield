@@ -1,5 +1,6 @@
 """Score the two agents on fictional cases in a fresh, isolated database."""
 import argparse
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
 import os
@@ -9,6 +10,8 @@ from tempfile import TemporaryDirectory
 import agent  # Same module paths as the worker.
 from investigation import ModelError
 from orchestrator.graph import run_case
+from orchestrator.rabbitmq import DEFAULT_BROKER
+from orchestrator.replay import replay
 from judge import judge_report
 from providers import PROVIDERS, make_chat
 from sample_data import fixture_messages
@@ -39,18 +42,22 @@ def errors(case, proposal):
     return problems
 
 
-def evaluate(investigator, reviewer, case_id=None, judge=None):
+def evaluate(investigator, reviewer, case_id=None, judge=None, broker_url=None):
     cases = json.loads((ROOT / "fixtures/incidents.json").read_text(encoding="utf-8"))
     selected = [c for c in cases if case_id is None or c["id"] == case_id]
     if not selected:
         raise ValueError("No matching fixture.")
     rows = []
-    with TemporaryDirectory() as tmp:
+    with TemporaryDirectory() as tmp, ExitStack() as stack:
         store = Store(Path(tmp) / "evaluation.db")
         store.initialize()
         scopes = {}
-        for message in fixture_messages():
-            store.put(message)
+        messages = list(fixture_messages())
+        if broker_url:
+            process = stack.enter_context(replay(broker_url, store, messages, investigator, reviewer))
+        for message in messages:
+            if not broker_url:
+                store.put(message)
             if message["type"] == "case":
                 scopes[message["case"]["id"]] = message["scope"]
         for case in selected:
@@ -58,7 +65,12 @@ def evaluate(investigator, reviewer, case_id=None, judge=None):
             row = {"case": key, "expected": case["expected"], "first_match": False, "final_match": False}
             rows.append(row)
             try:
-                report = run_case(store, scopes[key], key, 1, investigator, reviewer)
+                if broker_url:
+                    print(f"[{len(rows)}/{len(selected)}] RabbitMQ: {key}", flush=True)
+                    report = process(scopes[key], key)
+                    row["admin_verified"] = True
+                else:
+                    report = run_case(store, scopes[key], key, 1, investigator, reviewer)
             except ModelError as exc:
                 row["error"] = str(exc)
                 continue
@@ -76,7 +88,10 @@ def evaluate(investigator, reviewer, case_id=None, judge=None):
                     row["judge"] = judge_report(store, scopes[key], key, 1, report, judge)
                 except ModelError as exc:
                     row["judge_error"] = str(exc)
-    return {"judge_requested": judge is not None,
+    return {"transport": "rabbitmq" if broker_url else "direct",
+            "input_records": len(messages),
+            "admin_verified": sum(bool(r.get("admin_verified")) for r in rows),
+            "judge_requested": judge is not None,
             "judge_passes": sum(r.get("judge", {}).get("all_passed", False) for r in rows),
             "judge_errors": sum("judge_error" in r for r in rows),
             "total": len(rows), "first_matches": sum(r["first_match"] for r in rows),
@@ -89,21 +104,26 @@ def evaluate(investigator, reviewer, case_id=None, judge=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=PROVIDERS, required=True)
+    parser.add_argument("--rabbitmq", action="store_true",
+                        help="Use isolated RabbitMQ worker and admin queues. Judge defaults to same provider.")
     parser.add_argument("--case")
     parser.add_argument("--judge-provider", choices=PROVIDERS)
     parser.add_argument("--judge-model")
     parser.add_argument("--model", default=os.getenv("INVESTIGATOR_MODEL"))
     parser.add_argument("--reviewer-model", default=os.getenv("SHIELD_REVIEWER_MODEL"))
     args = parser.parse_args()
+    if args.rabbitmq and not args.judge_provider:
+        args.judge_provider = args.provider
     if args.judge_model and not args.judge_provider:
         parser.error("--judge-model requires --judge-provider")
     url = os.getenv("INVESTIGATOR_OLLAMA_URL", "http://127.0.0.1:11434")
     try:
         judge = (make_chat(args.judge_provider, args.judge_model, url)
                  if args.judge_provider else None)
+        broker_url = (os.environ.get("INVESTIGATOR_AMQP_URL") or DEFAULT_BROKER) if args.rabbitmq else None
         result = evaluate(make_chat(args.provider, args.model, url),
-                          make_chat(args.provider, args.reviewer_model or args.model, url), args.case, judge)
-    except (ValueError, ModelError) as exc:
+                          make_chat(args.provider, args.reviewer_model or args.model, url), args.case, judge, broker_url)
+    except (ValueError, RuntimeError, OSError) as exc:
         parser.error(str(exc))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     path = ROOT / "runtime" / f"evaluation-{stamp}.json"
@@ -114,6 +134,10 @@ def main():
               "final", row.get("final"), row.get("error") or row.get("final_errors") or "OK",
               "judge", row.get("judge_error") or row.get("judge", {}).get("final_grade", "not run"))
     print({k: v for k, v in result.items() if k != "cases"})
+    print(f"First: {result['first_matches']}/{result['total']}   "
+          f"Reviewed: {result['final_matches']}/{result['total']}   "
+          f"All reviews passed Judge: {result['judge_passes'] if judge else '-'}"
+          f"/{result['total']}")
     print(path)
     return int(result["final_matches"] != result["total"] or
                (judge is not None and result["judge_passes"] != result["total"]))
