@@ -1,0 +1,106 @@
+"""Score the two agents on fictional cases in a fresh, isolated database."""
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import agent  # Same module paths as the worker.
+from investigation import ModelError
+from orchestrator.graph import run_case
+from providers import PROVIDERS, make_chat
+from sample_data import fixture_messages
+from storage import ROOT, Store
+
+
+def errors(case, proposal):
+    problems = []
+    if proposal.get("validation_error"):
+        problems.append("invalid proposal")
+    if proposal["outcome"] != case["expected"]:
+        problems.append("outcome")
+    if proposal["recorded_decision"] != case["decision"]:
+        problems.append("decision")
+    if proposal["rules_examined"] != [f"{case['rule']}@{case['version']}"]:
+        problems.append("rule version")
+    if proposal["evidence_ids"] != ["observed-facts"]:
+        problems.append("evidence citation")
+    draft = proposal.get("rule_draft")
+    if "expected_patch" in case:
+        expected = {"id": case["rule"], "base_version": case["version"],
+                    "version": case["version"] + 1, "status": "draft",
+                    "parameters": {"limit": case["expected_patch"]["value"]}}
+        if not draft or any(draft.get(k) != v for k, v in expected.items()):
+            problems.append("draft change")
+    elif draft is not None:
+        problems.append("unexpected draft")
+    return problems
+
+
+def evaluate(investigator, reviewer, case_id=None):
+    cases = json.loads((ROOT / "fixtures/incidents.json").read_text(encoding="utf-8"))
+    selected = [c for c in cases if case_id is None or c["id"] == case_id]
+    if not selected:
+        raise ValueError("No matching fixture.")
+    rows = []
+    with TemporaryDirectory() as tmp:
+        store = Store(Path(tmp) / "evaluation.db")
+        store.initialize()
+        scopes = {}
+        for message in fixture_messages():
+            store.put(message)
+            if message["type"] == "case":
+                scopes[message["case"]["id"]] = message["scope"]
+        for case in selected:
+            key = case["id"]
+            row = {"case": key, "expected": case["expected"], "first_match": False, "final_match": False}
+            rows.append(row)
+            try:
+                report = run_case(store, scopes[key], key, 1, investigator, reviewer)
+            except ModelError as exc:
+                row["error"] = str(exc)
+                continue
+            first = report["history"][0]["proposal"]
+            before = errors(case, first)
+            after = errors(case, report)
+            expected_review = "needs_evidence" if case["expected"] == "needs_evidence" else "approved"
+            if report["review"]["decision"] != expected_review:
+                after.append("review decision")
+            row.update(first=first["outcome"], final=report["outcome"], first_match=not before,
+                       final_match=not after, first_errors=before, final_errors=after,
+                       corrections=report["corrections"], report=report)
+    return {"total": len(rows), "first_matches": sum(r["first_match"] for r in rows),
+            "final_matches": sum(r["final_match"] for r in rows),
+            "improved": sum(not r["first_match"] and r["final_match"] for r in rows),
+            "regressed": sum(r["first_match"] and not r["final_match"] for r in rows),
+            "model_errors": sum("error" in r for r in rows), "cases": rows}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--provider", choices=PROVIDERS, required=True)
+    parser.add_argument("--case")
+    parser.add_argument("--model", default=os.getenv("INVESTIGATOR_MODEL"))
+    parser.add_argument("--reviewer-model", default=os.getenv("SHIELD_REVIEWER_MODEL"))
+    args = parser.parse_args()
+    url = os.getenv("INVESTIGATOR_OLLAMA_URL", "http://127.0.0.1:11434")
+    try:
+        result = evaluate(make_chat(args.provider, args.model, url),
+                          make_chat(args.provider, args.reviewer_model or args.model, url), args.case)
+    except (ValueError, ModelError) as exc:
+        parser.error(str(exc))
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    path = ROOT / "runtime" / f"evaluation-{stamp}.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    for row in result["cases"]:
+        print(row["case"], "expected", row["expected"], "first", row.get("first"),
+              "final", row.get("final"), row.get("error") or row.get("final_errors") or "OK")
+    print({k: v for k, v in result.items() if k != "cases"})
+    print(path)
+    return int(result["final_matches"] != result["total"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
