@@ -2,10 +2,11 @@
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from contract import strict_json
 from investigation import ModelError
-from reviewer import original_records
+from reviewer import check_facts, original_records
 
 RUBRIC_VERSION = "1.0"
 MAX_INPUT_BYTES = 12000
@@ -48,17 +49,23 @@ def grade_attempt(case, rules, scope, attempt, chat):
         raise ValueError("The proposal does not belong to this case.")
     # Do not expose provider names, reference answers, future attempts or other agents' prompts.
     payload = json.dumps({
-        "case": case, "rules": rules,
+        "case": case, "rules": rules, "computed_checks": list(check_facts(case, rules)),
         "proposal": {k: v for k, v in proposal.items() if k not in ("model", "scope")},
         "review": {k: v for k, v in review.items() if k not in ("model", "source")},
     }, allow_nan=False, ensure_ascii=False)
     if len(payload.encode()) > MAX_INPUT_BYTES:
         return {**base, "grade": "uncertain", "reason": "Input exceeds the judge budget."}
+    schema = Assessment.model_json_schema()
+    if original_ids:
+        schema["properties"]["evidence_ids"]["items"]["enum"] = sorted(original_ids)
+        schema["properties"]["evidence_ids"]["maxItems"] = len(original_ids)
+    else:
+        schema["properties"]["evidence_ids"]["maxItems"] = 0
     answer = chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": payload}],
-                  schema=Assessment.model_json_schema())
+                  schema=schema)
     try:
-        assessment = Assessment.model_validate_json(answer["content"])
-    except (ValidationError, TypeError, KeyError) as error:
+        assessment = Assessment.model_validate(strict_json(answer["content"]))
+    except (ValueError, TypeError, KeyError) as error:
         raise ModelError("Judge returned an invalid assessment.") from error
     if not set(assessment.evidence_ids) <= original_ids:
         raise ModelError("Judge cited unknown evidence.")

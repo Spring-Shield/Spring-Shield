@@ -77,3 +77,25 @@ class EvaluationTests(unittest.TestCase):
             raise ModelError("offline")
         result = evaluate(offline, simulated, "finance-missing-receipt")
         self.assertEqual((result["total"], result["model_errors"], result["final_matches"]), (1, 1, 0))
+
+    def test_missing_fact_overrides_false_confidence(self):
+        def overconfident(messages, **options):
+            reply = simulated(messages, **options)
+            if "recommendation" in (options.get("schema") or {}).get("properties", {}):
+                obj = json.loads(reply["content"])
+                obj["outcome"] = "no_change"
+                reply["content"] = json.dumps(obj)
+            return reply
+
+        def never_called(*args, **kwargs):
+            raise AssertionError("Must stop before semantic approval")
+
+        result = evaluate(overconfident, never_called, "finance-missing-receipt")
+        self.assertEqual(result["improved"], 1)
+        self.assertEqual(result["cases"][0]["report"]["review"]["source"], "validation")
+
+    def test_duplicate_fields_and_invalid_numbers_are_rejected(self):
+        from contract import strict_json
+        for malformed in ('{"decision":"rejected","decision":"approved"}', 'NaN', '1e999'):
+            with self.assertRaises(ValueError):
+                strict_json(malformed)

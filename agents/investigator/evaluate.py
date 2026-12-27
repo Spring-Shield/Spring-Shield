@@ -95,6 +95,8 @@ def main():
     parser.add_argument("--model", default=os.getenv("INVESTIGATOR_MODEL"))
     parser.add_argument("--reviewer-model", default=os.getenv("SHIELD_REVIEWER_MODEL"))
     args = parser.parse_args()
+    if args.judge_model and not args.judge_provider:
+        parser.error("--judge-model requires --judge-provider")
     url = os.getenv("INVESTIGATOR_OLLAMA_URL", "http://127.0.0.1:11434")
     try:
         judge = (make_chat(args.judge_provider, args.judge_model, url)
@@ -109,7 +111,8 @@ def main():
     path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     for row in result["cases"]:
         print(row["case"], "expected", row["expected"], "first", row.get("first"),
-              "final", row.get("final"), row.get("error") or row.get("final_errors") or "OK")
+              "final", row.get("final"), row.get("error") or row.get("final_errors") or "OK",
+              "judge", row.get("judge_error") or row.get("judge", {}).get("final_grade", "not run"))
     print({k: v for k, v in result.items() if k != "cases"})
     print(path)
     return int(result["final_matches"] != result["total"] or

@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from contract import alert_message, validate_scope
+from contract import alert_message, validate_scope, strict_json
 from judge import judge_report
 from providers import PROVIDERS, make_chat
 from storage import ROOT, Store
@@ -72,7 +72,7 @@ def main():
                 store.put(message)
             print(f"Loaded {len(messages)} sample rule versions and cases.")
         elif args.command in ("import", "submit"):
-            raw = json.loads(args.path.read_text(encoding="utf-8-sig"))
+            raw = strict_json(args.path.read_text(encoding="utf-8-sig"))
             messages = raw if isinstance(raw, list) else [raw]
             if args.command == "submit":
                 publish(args.broker, messages)
