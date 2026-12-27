@@ -42,3 +42,10 @@ The current deployment uses one local worker and SQLite. Restrict access to the 
 
 Do not treat local model smoke tests or a high Judge score as authorization to enable automatic rule changes. There is no automatic activation.
 
+## Verification record
+
+The 58-test suite passed with a real disposable RabbitMQ broker, SQLite, LangGraph and scripted inference. The 13-case scripted replay checks scoring and routing. It is not a measurement of model accuracy.
+
+Two finance cases were explored with local Qwen3 0.6B as a smoke test. The missing-receipt guard corrected an unsupported no-change proposal to needs-evidence. The Judge abstained. For partial delivery, the Investigator returned the expected no-change outcome, but the local Reviewer rejected the explanation. The Judge flagged grounding and the workflow escalated to a human. The review disagreement remains unresolved. This small model is not recommended for deployment.
+
+Groq credentials were unavailable for this verification. Run the labeled suite on the intended providers and resolve regressions before rollout.

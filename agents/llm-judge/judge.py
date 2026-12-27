@@ -107,4 +107,3 @@ def judge_report(store, scope, incident_id, revision, report, chat):
             "revision": revision, "investigation_id": report["investigation_id"],
             "attempts": grades, "final_grade": grades[-1]["grade"],
             "all_passed": all(g["grade"] == "pass" for g in grades)}
-

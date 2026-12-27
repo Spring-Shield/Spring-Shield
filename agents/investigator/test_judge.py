@@ -89,4 +89,3 @@ class JudgeTests(unittest.TestCase):
         self.report["history"][0]["proposal"]["recommendation"] = "x" * 13000
         self.assertEqual(self.grade(judgment())["final_grade"], "uncertain")
         self.chat.assert_not_called()
-
