@@ -1,0 +1,81 @@
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="shield" viewBox="0 0 32 36">
+<path fill="#63eac1" stroke="none" d="M16 1L30 6V16Q30 27 16 35Q2 27 2 16V6Z"/>
+<path stroke="#112d2d" stroke-width="3" d="M9 17l5 5 9-11"/></symbol></svg>
+@if(!signed){
+  <main class="login"><form (ngSubmit)="load()"><svg class="logo"><use href="#shield"/></svg><h1>Spring Shield</h1>
+  <p>Sign in to manage the host and its rules.</p><label>Admin token<input name="token" type="password" autocomplete="off" [(ngModel)]="token" required></label>
+  <button class="primary" [disabled]="busy||!token">Sign in</button>
+  @if(error){<p role="alert">{{error}}</p>}</form></main>
+} @else {
+<aside><strong><svg class="logo"><use href="#shield"/></svg> Spring Shield</strong>
+<small>WORKSPACE</small><nav>
+@for(page of pages;track page;let i=$index){
+<button [class.active]="tab===i" (click)="load(i)"><svg><path [attr.d]="icons[i]"/></svg>{{page}}</button>
+}</nav><button class="exit" (click)="logout()">Sign out ↗</button></aside>
+<main class="workspace">
+<header><span>Enterprise IT <b>/</b> {{pages[tab]}}</span><button (click)="load(tab,offset)" [disabled]="busy">↻ &nbsp;Refresh</button></header>
+<section>
+<div class="heading"><h1>{{pages[tab]}}</h1>
+@if(!tab){<button class="primary" (click)="edit()">＋ &nbsp;New rule</button>}</div>
+@if(busy){<p role="status">Working…</p>}
+@if(error&&!draft){<p role="alert">{{error}}</p>}
+@if(notice){<p role="status">{{notice}}</p>}
+<datalist id="names">@for(n of names;track n){<option [value]="n"></option>}</datalist>
+@if(tab===0){
+<div class="metrics"><div><span>Total rules</span><strong>{{rules.length}}</strong></div>
+<div><span><i></i> Active</span><strong>{{count}}</strong></div><div><span>Paused</span><strong>{{rules.length-count}}</strong></div>
+<div><span>Services in policy</span><strong>{{names.length}}</strong></div></div>
+<div class="filters"><input type="search" placeholder="Search by rule, action or field" aria-label="Search rules" [(ngModel)]="search">
+<select aria-label="Service" [(ngModel)]="service"><option value="">All services</option><option value="*">Shared rules</option>
+@for(n of names;track n){<option>{{n}}</option>}</select>
+<select aria-label="Status" [(ngModel)]="status"><option value="">All statuses</option><option value="active">Active</option><option value="paused">Paused</option></select></div>
+<div class="panel scroll"><table><thead><tr><th>Rule · {{visible.length}}</th><th>Service / Action</th><th>Condition</th><th>Status</th><th></th></tr></thead>
+<tbody>@for(r of visible;track r.id){
+<tr><td><button class="link" (click)="edit(r)">{{r.label}}</button><code>{{r.id}} &nbsp; v{{r.version}}</code></td>
+<td>{{r.service==='*'?'All services':r.service}}<code>{{r.action==='*'?'Every action':r.action}}</code></td>
+<td><code>{{r.check.field}}</code><code class="value">{{r.check.operator}} {{r.check.value|json}}</code></td>
+<td><span class="badge" [class.gray]="!r.enabled"><i></i>{{r.enabled?'Active':'Paused'}}</span></td>
+<td><button (click)="edit(r)">Edit</button></td></tr>
+} @empty {<tr><td colspan="5">No matching rules. Clear your filters to see more.</td></tr>}
+</tbody></table></div>
+@if(draft;as d){
+<div class="shade"><dialog open aria-label="Rule editor"><div class="heading"><h2>{{d.version?'Edit rule':'New rule'}}</h2><button (click)="draft=undefined;error=''">Close</button></div>
+<label>Label<input [(ngModel)]="d.label"></label>
+<div class="pair"><label>Rule ID<input [(ngModel)]="d.id" [disabled]="!!d.version"></label>
+<label>Service<input list="names" [(ngModel)]="d.service"></label></div>
+<label>Action<input [(ngModel)]="d.action"></label>
+<div class="pair"><label>Fact name<input [(ngModel)]="d.check.field"></label>
+<label>Operator<select [(ngModel)]="d.check.operator"><option value="eq">Equals</option><option value="in">Is one of</option><option value="any">Shares any item</option><option value="max">At most</option></select></label></div>
+<label>Value in JSON<input [(ngModel)]="value" placeholder='true, 10, "OPEN" or ["hr","finance"]'></label>
+<label><input type="checkbox" [(ngModel)]="d.enabled"> Active</label>
+<label>Reason for change<input [(ngModel)]="reason"></label>
+@if(error){<p role="alert">{{error}}</p>}
+<button class="primary" [disabled]="busy||!reason.trim()" (click)="save(d)">Publish version {{d.version+1}}</button>
+@if(history.length){<h3>Version history</h3>}
+@for(h of history;track h.rule.version){<details><summary>v{{h.rule.version}} · {{h.reason}} · {{h.changedAt|date:'short'}}</summary><pre>{{h.rule|json}}</pre></details>}
+</dialog></div>}
+}
+@if(tab===1){
+<p>Check facts against current rules. This does not write to the decision log.</p>
+<div class="pair"><article class="panel"><label>Service<input list="names" [(ngModel)]="target" (ngModelChange)="decision=undefined"></label>
+<label>Request JSON<textarea rows="19" [(ngModel)]="input" (ngModelChange)="decision=undefined"></textarea></label>
+<button class="primary" (click)="preview()">Run check</button></article>
+<article class="panel"><h2>Result</h2>
+@if(decision;as result){<h3>{{result.decision.toUpperCase()}}</h3>
+@for(e of result.evaluations;track $index){<div class="row"><span>{{e.rule_id||'Coverage'}} {{e.version?'v'+e.version:''}}<code>{{e.reason}}</code></span><span class="badge" [class.bad]="e.result==='block'">{{e.result}}</span></div>}
+} @else {<p>Run the check to see which rules match.</p>}</article></div>}
+@if(tab===2){
+<p>Requests evaluated by the host, newest first. Expand a decision to see the facts and rule versions.</p>
+<article class="panel">@for(e of events;track e.result.incidentId){
+<details><summary><span class="badge" [class.bad]="e.result.decision==='block'">{{e.result.decision}}</span> &nbsp; {{e.context.action}} · {{e.context.company}} · {{e.recordedAt|date:'medium'}}</summary>
+<button (click)="download(e)">Export for Investigator</button><pre>{{e|json}}</pre></details>
+} @empty {<p>No decisions on this page.</p>}
+<button [disabled]="!offset" (click)="load(2,offset-50)">Previous</button> <button [disabled]="events.length!==50" (click)="load(2,offset+50)">Next</button></article>}
+@if(tab===3){
+<p>Each key identifies one service. Keep it on the service server.</p>
+<article class="panel"><div class="filters"><input list="names" placeholder="Service name" aria-label="Service name" [(ngModel)]="name">
+<button class="primary" [disabled]="!name||busy" (click)="issue()">Issue key</button></div>
+@if(key){<p>Copy now. You cannot view this key again.</p><pre>{{key}}</pre><button (click)="key=''">Hide key</button>}
+@for(s of services;track s.service){<div class="row"><span>{{s.service}}<code>Issued {{s.issuedAt|date:'medium'}}</code></span><button (click)="revoke(s.service)">Revoke</button></div>}
+</article>}
+</section></main>}
