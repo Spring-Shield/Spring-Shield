@@ -1,0 +1,109 @@
+package io.github.najctl.shield.host;
+
+import io.github.najctl.shield.api.Shield.*;
+import java.security.*;
+import java.util.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestController
+@RequestMapping("/shield/v1")
+final class ShieldController {
+    record Change(Rule rule, String reason) {}
+    private final PolicyStore store;
+    private final byte[] admin;
+    private final SecureRandom random = new SecureRandom();
+
+    ShieldController(PolicyStore store, String token) {
+        if (!token.matches("[!-~]{32,256}")) throw new IllegalArgumentException("Configure a random Shield admin token (32-256 chars)");
+        this.store = store;
+        this.admin = hash(token);
+    }
+
+    private static byte[] hash(String token) {
+        try { return MessageDigest.getInstance("SHA-256").digest(token.getBytes(UTF_8)); }
+        catch (GeneralSecurityException e) { throw new IllegalStateException(e); }
+    }
+
+    private static byte[] credential(String header) {
+        if (!header.startsWith("Bearer ")) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        return hash(header.substring(7));
+    }
+
+    private void authorize(String header) {
+        if (!MessageDigest.isEqual(admin, credential(header))) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
+
+    @PostMapping("/evaluate")
+    Decision check(@RequestHeader(value="Authorization", defaultValue="") String auth, @RequestBody Context context) {
+        return store.evaluate(store.service(HexFormat.of().formatHex(credential(auth))), context, true);
+    }
+
+    @PostMapping("/preview/{service}")
+    Decision preview(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                     @PathVariable String service, @RequestBody Context context) {
+        authorize(auth);
+        return store.evaluate(service, context, false);
+    }
+
+    @GetMapping("/rules")
+    List<Rule> rules(@RequestHeader(value="Authorization", defaultValue="") String auth) {
+        authorize(auth);
+        return store.current();
+    }
+
+    @GetMapping("/rules/{id}")
+    List<PolicyStore.Revision> history(@RequestHeader(value="Authorization", defaultValue="") String auth, @PathVariable String id) {
+        authorize(auth);
+        return store.history(id);
+    }
+
+    @PostMapping("/rules")
+    Rule publish(@RequestHeader(value="Authorization", defaultValue="") String auth, @RequestBody Change change) {
+        authorize(auth);
+        PolicyEngine.require(change.rule() != null, "Missing rule");
+        return store.publish(change.rule(), change.reason());
+    }
+
+    @GetMapping("/events")
+    List<PolicyStore.Event> events(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                   @RequestParam(defaultValue="0") int offset) {
+        authorize(auth);
+        return store.events(offset);
+    }
+
+    @GetMapping("/events/{id}/messages")
+    List<Object> export(@RequestHeader(value="Authorization", defaultValue="") String auth, @PathVariable String id) {
+        authorize(auth);
+        return store.export(id);
+    }
+
+    @GetMapping("/services")
+    List<PolicyStore.ServiceKey> services(@RequestHeader(value="Authorization", defaultValue="") String auth) {
+        authorize(auth);
+        return store.services();
+    }
+
+    @PostMapping("/services/{name}")
+    Map<String,String> issue(@RequestHeader(value="Authorization", defaultValue="") String auth, @PathVariable String name) {
+        authorize(auth);
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        String token = HexFormat.of().formatHex(bytes);
+        store.register(name, HexFormat.of().formatHex(hash(token)));
+        return Map.of("token", token);
+    }
+
+    @DeleteMapping("/services/{name}")
+    void revoke(@RequestHeader(value="Authorization", defaultValue="") String auth, @PathVariable String name) {
+        authorize(auth);
+        store.revoke(name);
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    void conflict() {}
+}
