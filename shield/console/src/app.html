@@ -1,0 +1,203 @@
+<svg class="icons" aria-hidden="true"><defs>
+<symbol id="shield" viewBox="0 0 32 36"><path fill="#63eac1" stroke="none" d="M16 1L30 6V16Q30 27 16 35Q2 27 2 16V6Z"/><path stroke="#112d2d" stroke-width="3" d="M9 17l5 5 9-11"/></symbol>
+<symbol id="spark" viewBox="0 0 24 24"><path d="M10 3Q10 12 1 13Q10 14 10 23Q11 14 20 13Q11 12 10 3ZM19 1v7m-3.5-3.5h7"/></symbol>
+<symbol id="plug" viewBox="0 0 24 24"><path d="M9 3v5m6-5v5M5 8h14m-13 0v3a6 6 0 0 0 12 0V8m-6 9v4"/></symbol>
+<symbol id="building" viewBox="0 0 24 24"><path d="M2 21h20M5 21V3h10v18m0-13h5v13M8 7h1m2 0h1m-4 4h1m2 0h1m-4 4h1m2 0h1"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M20 10a8.3 8.3 0 0 0-14-4L3 9m0-6v6h6m-5 5a8.3 8.3 0 0 0 14 4l3-3m0 6v-6h-6"/></symbol>
+<symbol id="review-icon" viewBox="0 0 24 24"><path d="M8 5H5v16h14V5h-3m-8 2h8V3H8zM8 14l3 3 5-6"/></symbol>
+<symbol id="code" viewBox="0 0 24 24"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+</defs></svg>
+@if(!signed){
+  <main class="login"><form (ngSubmit)="load()">
+    <svg class="logo"><use href="#shield"/></svg><h1>Spring Shield</h1>
+    <p>Sign in to manage Enterprise IT policies.</p>
+    <label>Admin token<input name="token" type="password" autocomplete="current-password" [(ngModel)]="token" required></label>
+    <button class="primary" [disabled]="busy||!token">{{busy?'Signing inâ€¦':'Sign in'}}</button>
+    @if(error){<p role="alert">{{error}}</p>}
+  </form></main>
+} @else {
+@if(menu){<button class="scrim" (click)="closeMenu()" aria-label="Close navigation"></button>}
+<aside [class.expanded]="menu" (keydown.escape)="closeMenu()">
+  <strong><svg class="logo"><use href="#shield"/></svg>Spring Shield</strong>
+  <nav aria-label="Main">
+    @for(i of nav;track i){
+      @if(i===0){<small>Policies</small>}
+      @if(i===2){<small>Operations</small>}
+      <button [disabled]="busy" [attr.aria-current]="tab===i?'page':null" (click)="load(i)">
+        <svg viewBox="0 0 24 24">@if(i===4){<use href="#spark"/>}@else{<path [attr.d]="icons[i]"/>}</svg>
+        {{pages[i]}}
+        @if(i===4&&pending.length){<b class="bubble" aria-hidden="true">{{pending.length}}</b>}
+      </button>
+    }
+  </nav>
+  <div class="account"><span>AD</span><div>Administrator<small>Enterprise IT</small></div>
+    <button aria-label="Sign out" title="Sign out" (click)="logout()"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg></button>
+  </div>
+</aside>
+<main class="workspace" [attr.inert]="menu ? true : null">
+<header>
+<button class="mobile" aria-label="Open navigation" [attr.aria-expanded]="menu" (click)="openMenu()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+<span><svg><use href="#building"/></svg>Enterprise IT <b>/</b> <em>{{pages[tab]}}</em></span>
+<button (click)="load(tab,offset)" [disabled]="busy" aria-label="Refresh"><svg [class.spin]="busy"><use href="#refresh"/></svg><em>Refresh</em></button>
+</header>
+<section [attr.aria-busy]="busy">
+<div class="heading"><div><h1>{{pages[tab]}}</h1>
+@if(tab===4){<p>Describe what to block, then review the condition before publishing.</p>}
+@if(tab===0){<p>{{count}} active Â· {{rules.length-count}} paused Â· {{names.length}} services in this policy</p>}
+</div>
+@if(!tab){<button class="primary" (click)="edit()"><svg><use href="#plus"/></svg>New rule</button>}
+@if(tab===4&&pending.length){<button class="jumper" (click)="openReview()">Review drafts ({{pending.length}})</button>}
+</div>
+@if(error&&!draft){<p role="alert">{{error}}</p>}
+@if(notice){<p role="status">{{notice}}</p>}
+<datalist id="names">@for(n of names;track n){<option>{{n}}</option>}</datalist>
+@if(tab===0){
+<div class="filters"><div class="find"><svg><use href="#search"/></svg><input type="search" placeholder="Search by rule, action or field" aria-label="Search rules" [(ngModel)]="search"></div>
+<select aria-label="Service" [(ngModel)]="service"><option value="">All services</option><option value="*">Shared rules</option>
+@for(n of names;track n){<option>{{n}}</option>}</select>
+<select aria-label="Status" [(ngModel)]="status"><option value="">All statuses</option><option value="active">Active</option><option value="paused">Paused</option></select></div>
+<div class="panel scroll"><table><thead><tr><th>Rule Â· {{visible.length}}</th><th>Service and action</th><th>Condition</th><th>Status</th><th></th></tr></thead>
+<tbody>@for(r of visible;track r.id){
+<tr><td><button class="link" (click)="edit(r)">{{r.label}}</button><code>{{r.id}} Â· v{{r.version}}</code></td>
+<td>{{r.service==='*'?'All services':r.service}}<code>{{r.action==='*'?'Every action':r.action}}</code></td>
+<td class="meaning">{{condition(r)}}</td>
+<td><span class="badge" [class.gray]="!r.enabled"><i></i>{{r.enabled?'Active':'Paused'}}</span></td>
+<td><button (click)="edit(r)">Edit</button></td></tr>
+} @empty {<tr><td colspan="5">No rules match. <button (click)="search='';service='';status=''">Clear filters</button></td></tr>}
+</tbody></table></div>
+@if(draft;as d){
+<dialog id="editor" (cancel)="closeEditor()" aria-label="Rule editor"><div class="heading"><h2>{{d.version?'Edit rule':'New rule'}}</h2><button (click)="closeEditor()">Close</button></div>
+<label>Label<input [(ngModel)]="d.label"></label>
+@if(d.check.operator==='cel'){
+<p>{{d.service}} Â· {{d.action}} Â· v{{d.version}}</p>
+<label>Block when (CEL)<textarea rows="4" [ngModel]="spec(d).expression" (ngModelChange)="changeGuard('expression',$event)"></textarea></label>
+@if(spec(d).inputs['request_count']){
+<div class="pair">
+<label>Window in seconds<input type="number" min="1" max="86400" [ngModel]="spec(d).windowSeconds" (ngModelChange)="changeGuard('windowSeconds',$event)"></label>
+<label>Count when (CEL)<input [ngModel]="spec(d).countWhen" (ngModelChange)="changeGuard('countWhen',$event)"></label>
+</div>}
+<details><summary>View or edit advanced input settings</summary>
+<label>Full CEL configuration<textarea rows="12" [(ngModel)]="value" (ngModelChange)="syncGuard(d,$event)"></textarea></label></details>
+} @else {
+<div class="pair"><label>Rule ID<input [(ngModel)]="d.id" [disabled]="!!d.version"></label>
+<label>Service<input list="names" [(ngModel)]="d.service"></label></div>
+<label>Action <small>What the user is trying to do</small><input [(ngModel)]="d.action"></label>
+<div class="pair"><label>Fact name<input [(ngModel)]="d.check.field"></label>
+<label>Operator<select [(ngModel)]="d.check.operator"><option value="eq">Equals</option><option value="in">Is one of</option><option value="any">Shares any item</option><option value="max">At most</option></select></label></div>
+<label>Value in JSON <small>Use quotes around text and brackets for lists.</small><input [(ngModel)]="value" placeholder='true, 10, "OPEN" or ["hr","finance"]'></label>
+}
+<div class="logic preview"><strong>Condition preview</strong><p>{{editedCondition}}</p></div>
+<label><input type="checkbox" [(ngModel)]="d.enabled"> Active</label>
+<label>Reason for change<input [(ngModel)]="reason"></label>
+@if(error){<p role="alert">{{error}}</p>}
+<button class="primary" [disabled]="busy||!reason.trim()" (click)="save(d)">{{d.check.operator==='cel'?'Save draft':'Publish version '+(d.version+1)}}</button>
+@if(history.length){<h3>Version history</h3>}
+@for(h of history;track h.rule.version){<details><summary>v{{h.rule.version}} Â· {{h.reason}} Â· {{h.changedAt|date:'short'}}</summary><pre>{{h.rule|json}}</pre></details>}
+</dialog>}
+}
+@if(tab===1){
+<p>Preview baseline rules. Actions with a CEL guard require a local service check and are blocked here.</p>
+<div class="pair"><article class="panel"><label>Service<input list="names" [(ngModel)]="target" (ngModelChange)="decision=undefined"></label>
+<label>Request JSON<textarea rows="19" [(ngModel)]="input" (ngModelChange)="decision=undefined"></textarea></label>
+<button class="primary" (click)="preview()">Run check</button></article>
+<article class="panel"><h2>Result</h2>
+@if(decision;as result){<h3>{{result.decision.toUpperCase()}}</h3>
+@for(e of result.evaluations;track $index){<div class="row"><span>{{e.rule_id||'Coverage'}} {{e.version?'v'+e.version:''}}<code>{{e.reason}}</code></span><span class="badge" [class.bad]="e.result==='block'">{{e.result}}</span></div>}
+} @else {<p>Run the check to see which rules match.</p>}</article></div>}
+@if(tab===2){
+<p>Host decisions and reported local blocks, newest first. Expand a decision to see the facts and rule versions.</p>
+<article class="panel">@for(e of events;track e.result.incidentId){
+<details><summary><span class="badge" [class.bad]="e.result.decision==='block'">{{e.result.decision}}</span> &nbsp; {{e.context.action}} Â· {{e.context.company}} Â· {{e.recordedAt|date:'medium'}}</summary>
+<button (click)="download(e)">Export for Investigator</button><pre>{{e|json}}</pre></details>
+} @empty {<p>No decisions on this page. Local services report blocked requests by default.</p>}
+<button [disabled]="!offset" (click)="load(2,offset-50)">Previous</button> <button [disabled]="events.length!==50" (click)="load(2,offset+50)">Next</button></article>}
+@if(tab===3){
+<p>Each key identifies one service. Keep it on the service server.</p>
+<article class="panel"><div class="filters"><input list="names" placeholder="Service name" aria-label="Service name" [(ngModel)]="name">
+<button class="primary" [disabled]="!name||busy" (click)="issue()">Issue key</button></div>
+@if(key){<p>Copy now. You cannot view this key again.</p><pre>{{key}}</pre><button (click)="copyKey()">{{copied?'Copied':'Copy key'}}</button> <button (click)="key=''">Hide key</button>}
+@for(s of services;track s.service){<div class="row"><span>{{s.service}}<code>Issued {{s.issuedAt|date:'medium'}}</code></span><button (click)="revoke(s.service)">Revoke</button></div>} @empty {<p>No keys issued yet. Select a service above to connect it.</p>}
+</article>}
+@if(tab===4){
+<div class="builder">
+<article class="panel composer">
+  <div class="panelhead"><h2><svg><use href="#spark"/></svg>Create a rule</h2>
+    <div class="switch" role="group" aria-label="Draft method">
+      <button [attr.aria-pressed]="!manual" (click)="manual=false">Groq AI</button>
+      <button [attr.aria-pressed]="manual" (click)="chooseManual()"><svg><use href="#code"/></svg>Manual</button>
+    </div>
+  </div>
+  <fieldset [disabled]="busy">
+    <div class="pair">
+      <label>Service<select [ngModel]="destination" (ngModelChange)="selectService($event)">
+      @for(n of names;track n){<option>{{n}}</option>}</select></label>
+      <label>Action<select aria-label="Action" [(ngModel)]="action" (ngModelChange)="missing=[]">
+      @for(a of actions;track a){<option>{{a}}</option>}</select></label>
+    </div>
+    <div class="texthead"><label for="intent">When should Shield block a request?</label>
+    @if(exampleAvailable){<button class="link" (click)="useExample()">Use example</button>}</div>
+    <div class="prompt"><textarea id="intent" rows="5" [(ngModel)]="intent" maxlength="1000" placeholder="Describe the activity, who it affects and when to block it."></textarea>
+    <span>{{intent.length}} / 1,000</span></div>
+    @if(manual){
+      <label>Select the inputs your condition uses</label>
+      <div class="choices">@for(item of plugins;track item[0]){
+        <label><input type="checkbox" [checked]="chosen.includes(item[0])" (change)="togglePlugin(item[0])">{{item[0]}}</label>}
+      </div>
+      @if(chosen.includes('request_count')){
+        <div class="pair"><label>Window in seconds<input type="number" min="1" max="86400" [(ngModel)]="seconds"></label>
+        <label>Count when (CEL)<input [(ngModel)]="counterFilter" placeholder="confidential"></label></div>}
+      <label>Block when (CEL)<textarea rows="3" [(ngModel)]="expression" placeholder="confidential &amp;&amp; outside_hours &amp;&amp; request_count > 50"></textarea></label>
+      <button class="primary wide" [disabled]="!intent.trim()||!action||!chosen.length||!expression.trim()" (click)="manualDraft()">Validate and save draft</button>
+    } @else {
+      <button class="primary wide" [disabled]="!intent.trim()||!action||!plugins.length" (click)="generate()"><svg><use href="#spark"/></svg>Draft with Groq</button>
+      <p class="hint">Groq receives your description, action and plugin names and types. Leave out private data.</p>
+    }
+  </fieldset>
+  @if(missing.length){<p role="alert">Draft paused. Check whatâ€™s missing or clarify your request. {{missing.join(', ')}}</p>}
+  <div class="plugins">
+    <h3><svg><use href="#plug"/></svg>Available plugins <span>{{plugins.length}}</span></h3>
+    @for(item of plugins;track item[0]){
+      <div class="plugin"><svg><use href="#check"/></svg><div><strong>{{readable(item[0])}}</strong>
+      <p>{{pluginHelp[item[0]] || item[0]}}</p></div><code>{{item[1]}}</code></div>
+    } @empty {<p role="alert">No shared plugins reported. Connect this service or enable its plugins, then refresh.</p>}
+    <p class="hint">Common to all instances reporting in the last 90 seconds.</p>
+  </div>
+</article>
+<article class="panel review" id="review" tabindex="-1">
+  <div class="panelhead"><h2><svg><use href="#review-icon"/></svg>Draft review</h2>
+    <span class="badge amber"><i></i>{{pending.length}} pending</span>
+  </div>
+  @if(pending.length>1){
+    <label>Choose a draft<select [ngModel]="current?.id" (ngModelChange)="selected=$event">
+    @for(d of pending;track d.id){<option [value]="d.id">{{d.rule.service}} Â· {{d.rule.label}} Â· v{{d.rule.version+1}} Â· {{d.createdAt|date:'short'}}</option>}
+    </select></label>
+  }
+  @if(current;as item){
+    @if(item.rule.service!==destination||item.rule.action!==action){
+    <p class="warning">This draft targets a different service or action than the current selection. Check the destination below before publishing.</p>}
+    <div class="target"><span>{{readable(item.rule.service)}}</span><span>v{{item.rule.version+1}}</span></div>
+    <code>{{item.rule.action}}</code>
+    <p class="request">{{item.reason}}</p>
+    @if(!item.rule.enabled){<p role="alert">Approving this change will pause this rule.</p>}
+    <div class="logic">
+      <strong>Block when</strong>
+      <p>{{describe(spec(item.rule).expression)}}</p>
+      @if(spec(item.rule).windowSeconds){
+        <dl><div><dt>Count when</dt><dd>{{spec(item.rule).countWhen==='true'?'Every attempt':describe(spec(item.rule).countWhen)}}</dd></div>
+        <div><dt>Time window</dt><dd>{{interval(spec(item.rule).windowSeconds)}} per user</dd></div></dl>
+      }
+    </div>
+    <details class="source"><summary>View CEL and rule data</summary><pre>{{item.rule|json}}</pre></details>
+    <div class="footer"><button [disabled]="busy" (click)="handle(item,false)">Discard</button>
+    <button class="primary" [disabled]="busy" (click)="handle(item,true)"><svg><use href="#check"/></svg>Approve and publish</button></div>
+    <p class="hint">Created {{item.createdAt|date:'medium'}}. Publication takes effect on the next service sync.</p>
+  } @else {
+    <div class="empty"><svg><use href="#review-icon"/></svg><h3>No drafts to review</h3>
+    <p>Create a draft to see the exact condition and the service it will affect.</p></div>
+  }
+</article>
+</div>}
+</section></main>}

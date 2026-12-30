@@ -1,0 +1,906 @@
+[
+  {
+    "id": "CORE-09",
+    "version": 1,
+    "service": "*",
+    "action": "*.monitored",
+    "label": "Requests per minute",
+    "check": {
+      "field": "requests_in_60s",
+      "operator": "max",
+      "value": 25
+    },
+    "adjustable": true,
+    "enabled": true
+  },
+  {
+    "id": "CORE-01",
+    "version": 1,
+    "service": "*",
+    "action": "*",
+    "label": "Verified identity",
+    "check": {
+      "field": "identity_verified",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-02",
+    "version": 1,
+    "service": "*",
+    "action": "*",
+    "label": "Active caller",
+    "check": {
+      "field": "actor_active",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-03",
+    "version": 1,
+    "service": "*",
+    "action": "*",
+    "label": "Company matches caller",
+    "check": {
+      "field": "company_matches_actor",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-04",
+    "version": 1,
+    "service": "*",
+    "action": "*",
+    "label": "Record belongs to company",
+    "check": {
+      "field": "record_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-05",
+    "version": 1,
+    "service": "*",
+    "action": "*.mine",
+    "label": "Personal view belongs to caller",
+    "check": {
+      "field": "is_actor_record",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-06",
+    "version": 1,
+    "service": "*",
+    "action": "*.request",
+    "label": "Request actor matches caller",
+    "check": {
+      "field": "actor_matches_subject",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-07",
+    "version": 1,
+    "service": "*",
+    "action": "*.decision",
+    "label": "Reviewer differs from requester",
+    "check": {
+      "field": "reviewer_is_requester",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-08",
+    "version": 1,
+    "service": "*",
+    "action": "*.internal",
+    "label": "Authorized service scope",
+    "check": {
+      "field": "service_scope_granted",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "CORE-09",
+    "version": 2,
+    "service": "*",
+    "action": "*.monitored",
+    "label": "Requests per minute",
+    "check": {
+      "field": "requests_in_60s",
+      "operator": "max",
+      "value": 10
+    },
+    "adjustable": true,
+    "enabled": true
+  },
+  {
+    "id": "CORE-10",
+    "version": 1,
+    "service": "*",
+    "action": "*.restricted",
+    "label": "Temporary restriction inactive",
+    "check": {
+      "field": "restriction_active",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-01",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "company.view",
+    "label": "Company profile access",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-02",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.directory",
+    "label": "Directory management",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-03",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.move-employee",
+    "label": "Destination department company",
+    "check": {
+      "field": "department_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-04",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.edit-employee",
+    "label": "Editable employee is active",
+    "check": {
+      "field": "target_active",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-05",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.list-technicians",
+    "label": "Technician selector access",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-01",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.manage",
+    "label": "Asset administration",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-02",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.view-mine",
+    "label": "Own equipment only",
+    "check": {
+      "field": "is_assignee",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-03",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.assign",
+    "label": "Asset available for assignment",
+    "check": {
+      "field": "asset_assigned",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-04",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.assign",
+    "label": "Recipient belongs to company",
+    "check": {
+      "field": "recipient_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-05",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.return",
+    "label": "Asset has an assignment",
+    "check": {
+      "field": "asset_assigned",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-01",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.assign-technician",
+    "label": "Assignment access",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-02",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.assign-technician",
+    "label": "Unresolved ticket state",
+    "check": {
+      "field": "ticket_status",
+      "operator": "in",
+      "value": [
+        "OPEN",
+        "ASSIGNED"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-03",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.assign-technician",
+    "label": "Active eligible same-company technician",
+    "check": {
+      "field": "technician_eligible_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-04",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.record-repair",
+    "label": "Ticket is assigned",
+    "check": {
+      "field": "ticket_status",
+      "operator": "eq",
+      "value": "ASSIGNED"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-05",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.record-repair",
+    "label": "Caller is assigned technician",
+    "check": {
+      "field": "caller_is_technician",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-01",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.decide",
+    "label": "Software review permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-02",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.decide",
+    "label": "Pending decision",
+    "check": {
+      "field": "request_status",
+      "operator": "eq",
+      "value": "PENDING"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-03",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.decide",
+    "label": "No self-approval",
+    "check": {
+      "field": "reviewer_is_requester",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-04",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.record-access",
+    "label": "Approval before recording access",
+    "check": {
+      "field": "request_status",
+      "operator": "eq",
+      "value": "APPROVED"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-05",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.record-revocation",
+    "label": "Access exists before revocation",
+    "check": {
+      "field": "access_status",
+      "operator": "in",
+      "value": [
+        "GRANTED",
+        "REVOKED"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-01",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.decide",
+    "label": "Purchase review permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "purchasing",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-02",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.decide",
+    "label": "Pending decision",
+    "check": {
+      "field": "request_status",
+      "operator": "eq",
+      "value": "PENDING"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-03",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.decide",
+    "label": "No self-approval",
+    "check": {
+      "field": "reviewer_is_requester",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-04",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.create-order",
+    "label": "Order backed by approval",
+    "check": {
+      "field": "request_status",
+      "operator": "eq",
+      "value": "APPROVED"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-05",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.create-order",
+    "label": "One order for a request",
+    "check": {
+      "field": "order_exists",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-01",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-delivery",
+    "label": "Delivery update permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "purchasing",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-02",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-delivery",
+    "label": "Purchase order matches supplier",
+    "check": {
+      "field": "supplier_matches_order",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-03",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-receipt",
+    "label": "Order still has items due",
+    "check": {
+      "field": "order_fully_delivered",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-04",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-receipt",
+    "label": "Receipt fits remaining quantity",
+    "check": {
+      "field": "receipt_within_remaining",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-05",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-receipt",
+    "label": "Receipt reference has not already been used",
+    "check": {
+      "field": "receipt_reference_used",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "FIN-01",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.manage",
+    "label": "Finance permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "finance",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "FIN-02",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.approve-invoice",
+    "label": "Invoice pending",
+    "check": {
+      "field": "invoice_status",
+      "operator": "eq",
+      "value": "PENDING"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "FIN-03",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.approve-invoice",
+    "label": "Amount and currency match priced order",
+    "check": {
+      "field": "invoice_matches_priced_order",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "FIN-04",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.approve-invoice",
+    "label": "Order delivered",
+    "check": {
+      "field": "order_fully_delivered",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "FIN-05",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.record-payment",
+    "label": "Invoice approved",
+    "check": {
+      "field": "invoice_status",
+      "operator": "eq",
+      "value": "APPROVED"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "DOC-01",
+    "version": 1,
+    "service": "document-service",
+    "action": "documents.upload",
+    "label": "Document upload permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "technician",
+        "purchasing",
+        "finance",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "DOC-02",
+    "version": 1,
+    "service": "document-service",
+    "action": "documents.download",
+    "label": "Document read permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "DOC-03",
+    "version": 1,
+    "service": "document-service",
+    "action": "documents.download",
+    "label": "Document belongs to company",
+    "check": {
+      "field": "record_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "DOC-04",
+    "version": 1,
+    "service": "document-service",
+    "action": "documents.upload",
+    "label": "Non-empty content within one MiB",
+    "check": {
+      "field": "payload_size_valid",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "DOC-05",
+    "version": 1,
+    "service": "document-service",
+    "action": "documents.upload",
+    "label": "Filename passes application checks",
+    "check": {
+      "field": "filename_valid",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-01",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.view-mine",
+    "label": "Personal inbox",
+    "check": {
+      "field": "is_recipient",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-02",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.mark-read",
+    "label": "Recipient owns notification",
+    "check": {
+      "field": "is_recipient",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-03",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.mark-read",
+    "label": "Notification still unread",
+    "check": {
+      "field": "notification_status",
+      "operator": "eq",
+      "value": "UNREAD"
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-04",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.send",
+    "label": "Manual send permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-05",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.receive",
+    "label": "Recipient belongs to company",
+    "check": {
+      "field": "recipient_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "AUD-01",
+    "version": 1,
+    "service": "audit-service",
+    "action": "audit.view",
+    "label": "Company audit read permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "auditor"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "AUD-02",
+    "version": 1,
+    "service": "audit-service",
+    "action": "audit.view",
+    "label": "Audit record belongs to company",
+    "check": {
+      "field": "record_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "AUD-03",
+    "version": 1,
+    "service": "audit-service",
+    "action": "audit.ingest",
+    "label": "Internal audit writer authorized",
+    "check": {
+      "field": "audit_writer_authorized",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "AUD-04",
+    "version": 1,
+    "service": "audit-service",
+    "action": "audit.capture-mutation",
+    "label": "Only successful changes recorded",
+    "check": {
+      "field": "mutation_succeeded",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "AUD-05",
+    "version": 1,
+    "service": "audit-service",
+    "action": "audit.capture-mutation",
+    "label": "Route configured for audit",
+    "check": {
+      "field": "audit_mapping_exists",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]
