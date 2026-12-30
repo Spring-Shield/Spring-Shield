@@ -6,7 +6,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
-import java.util.Set;
+import java.util.*;
+import java.util.concurrent.*;
+import io.github.najctl.shield.engine.Plugin;
+import io.github.najctl.shield.engine.Distribution.*;
 
 public final class ShieldClient implements AutoCloseable {
     private final HttpClient http;
@@ -27,7 +30,56 @@ public final class ShieldClient implements AutoCloseable {
         this.http = HttpClient.newBuilder().connectTimeout(timeout).followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
+    private LocalPolicies local;
+    private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(ShieldClient.class);
+    private final ThreadPoolExecutor audit=new ThreadPoolExecutor(1,1,20,TimeUnit.SECONDS,
+        new ArrayBlockingQueue<>(256),Thread.ofPlatform().name("shield-block-log").daemon(true).factory(),
+        (job,pool)->LOG.warn("Shield block log queue full. Observation dropped."));
+    private boolean reportBlocks;
+    void reportBlocks(boolean enabled){reportBlocks=enabled;}
+
+    // Keep logging off the request thread. Do not send arbitrary headers or bodies.
+    private void report(Context context,Decision result) {
+        try {
+            byte[] body=json.writeValueAsBytes(new Observation(context,result));
+            if(body.length>131072) { LOG.warn("Shield observation too large"); return; }
+            audit.execute(()->{
+                try {
+                    var request=HttpRequest.newBuilder(endpoint.resolve("observations")).timeout(timeout)
+                        .header("Authorization","Bearer "+token).header("Content-Type","application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build();
+                    if(http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode()!=204)
+                        LOG.warn("Shield observation rejected");
+                } catch(InterruptedException ex){Thread.currentThread().interrupt();}
+                catch(Exception ex){LOG.warn("Shield observation delivery failed");}
+            });
+        } catch(IOException ex){LOG.warn("Unable to encode Shield observation");}
+    }
+    static final class Revoked extends IOException {}
+
+    void startLocal(List<Plugin> plugins,Duration refresh,Duration maxAge) {
+        local=new LocalPolicies(plugins,this::sync,System::nanoTime,maxAge);
+        local.start(refresh);
+    }
+
+    void refresh(){ if(local!=null) local.refresh(); }
+
+    private Snapshot sync(Registration registration) throws IOException,InterruptedException {
+        var request=HttpRequest.newBuilder(endpoint.resolve("sync")).timeout(timeout)
+            .header("Authorization","Bearer "+token).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(registration))).build();
+        var reply=http.send(request,HttpResponse.BodyHandlers.ofByteArray());
+        if(reply.statusCode()==401 || reply.statusCode()==403) throw new Revoked();
+        if(reply.statusCode()!=200) throw new IOException("Shield sync failed");
+        return json.readValue(reply.body(),Snapshot.class);
+    }
+
     public Decision check(Context context) throws IOException, InterruptedException {
+        if(local!=null) {
+            Decision result=local.check(context);
+            if(reportBlocks && result.decision().equals("block")) report(context,result);
+            return result;
+        }
         var request = HttpRequest.newBuilder(endpoint).timeout(timeout)
             .header("Authorization", "Bearer " + token).header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(context))).build();
@@ -43,5 +95,5 @@ public final class ShieldClient implements AutoCloseable {
         return d;
     }
 
-    @Override public void close() { http.close(); }
+    @Override public void close() { if(local!=null) local.close(); audit.shutdownNow(); http.close(); }
 }

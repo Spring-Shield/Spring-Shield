@@ -12,14 +12,23 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+@org.springframework.context.annotation.Import({ProtectionPlugins.class,PolicyListener.class})
 @AutoConfiguration
 @ConditionalOnProperty(name="spring-shield.client.enabled", havingValue="true")
 public class ShieldClientAutoConfiguration {
     @Bean
     ShieldClient shieldClient(@Value("${spring-shield.client.host}") URI host,
                               @Value("${spring-shield.client.token}") String token,
-                              @Value("${spring-shield.client.timeout:2s}") Duration timeout) {
-        return new ShieldClient(host, token, timeout);
+                              @Value("${spring-shield.client.timeout:2s}") Duration timeout,
+                              @Value("${spring-shield.client.report-blocks:true}") boolean reportBlocks,
+                              @Value("${spring-shield.client.local:true}") boolean local,
+                              @Value("${spring-shield.client.refresh:15s}") Duration refresh,
+                              @Value("${spring-shield.client.max-age:60s}") Duration maxAge,
+                              org.springframework.beans.factory.ObjectProvider<io.github.najctl.shield.engine.Plugin> plugins) {
+        var client=new ShieldClient(host, token, timeout);
+        client.reportBlocks(reportBlocks);
+        if(local) client.startLocal(plugins.orderedStream().toList(),refresh,maxAge);
+        return client;
     }
 
     @Bean

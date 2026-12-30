@@ -49,7 +49,7 @@ class ClientServiceTest {
             assertEquals(200,reply.statusCode());
             String key=new ObjectMapper().readTree(reply.body()).get("token").asText();
             try(var service=(ServletWebServerApplicationContext)new SpringApplicationBuilder(ProtectedService.class)
-                .run("--server.port=0","--spring-shield.host.enabled=false","--spring-shield.client.enabled=true",
+                .run("--server.port=0","--spring-shield.host.enabled=false","--spring-shield.client.enabled=true","--spring-shield.client.local=false",
                     "--spring-shield.client.token="+key,"--spring-shield.client.host="+origin)) {
                 String base="http://127.0.0.1:"+service.getWebServer().getPort();
                 for(var path:List.of("/ticket/1","/ticket/2","/other")) {
