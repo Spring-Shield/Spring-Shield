@@ -8,8 +8,12 @@
   <artifactId>shield-host-starter</artifactId>
   <dependencies>
     <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-amqp</artifactId>
+    </dependency>
+    <dependency>
       <groupId>io.github.najctl</groupId>
-      <artifactId>shield-api</artifactId>
+      <artifactId>shield-engine</artifactId>
       <version>${project.version}</version>
     </dependency>
     <dependency>

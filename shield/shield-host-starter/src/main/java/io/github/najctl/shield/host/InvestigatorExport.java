@@ -1,8 +1,10 @@
 package io.github.najctl.shield.host;
 
+import io.github.najctl.shield.engine.PolicyEngine;
+
 import io.github.najctl.shield.api.Shield.*;
 import java.util.*;
-import static io.github.najctl.shield.host.PolicyEngine.require;
+import static io.github.najctl.shield.engine.PolicyEngine.require;
 
 /** Offline handoff to the orchestrator. Never involve an LLM in request enforcement. */
 final class InvestigatorExport {

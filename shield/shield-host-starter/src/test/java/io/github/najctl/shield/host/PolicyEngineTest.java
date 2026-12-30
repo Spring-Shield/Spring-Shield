@@ -1,5 +1,7 @@
 package io.github.najctl.shield.host;
 
+import io.github.najctl.shield.engine.PolicyEngine;
+
 import com.fasterxml.jackson.databind.*;
 import io.github.najctl.shield.api.Shield.*;
 import org.junit.jupiter.api.Test;

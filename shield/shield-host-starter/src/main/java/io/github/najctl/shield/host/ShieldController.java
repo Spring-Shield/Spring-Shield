@@ -1,5 +1,8 @@
 package io.github.najctl.shield.host;
 
+import io.github.najctl.shield.engine.Distribution.*;
+import org.springframework.http.ResponseEntity;
+
 import io.github.najctl.shield.api.Shield.*;
 import java.security.*;
 import java.util.*;
@@ -17,7 +20,9 @@ final class ShieldController {
     private final byte[] admin;
     private final SecureRandom random = new SecureRandom();
 
-    ShieldController(PolicyStore store, String token) {
+    private final RuleWorkflow workflow;
+    ShieldController(PolicyStore store, String token, RuleWorkflow workflow) {
+        this.workflow=workflow;
         if (!token.matches("[!-~]{32,256}")) throw new IllegalArgumentException("Configure a random Shield admin token (32-256 chars)");
         this.store = store;
         this.admin = hash(token);
@@ -49,6 +54,58 @@ final class ShieldController {
         return store.evaluate(service, context, false);
     }
 
+    @PostMapping("/observations")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void observe(@RequestHeader(value="Authorization", defaultValue="") String auth,@RequestBody Observation observation) {
+        store.observe(store.service(HexFormat.of().formatHex(credential(auth))),observation);
+    }
+
+    @PostMapping("/sync")
+    Snapshot sync(@RequestHeader(value="Authorization", defaultValue="") String auth,@RequestBody Registration registration) {
+        return workflow.sync(store.service(HexFormat.of().formatHex(credential(auth))),registration);
+    }
+
+    @GetMapping("/capabilities/{service}")
+    Map<String,String> capabilities(@RequestHeader(value="Authorization", defaultValue="") String auth,@PathVariable String service) {
+        authorize(auth);
+        return workflow.available(service);
+    }
+
+    @PostMapping("/drafts/groq")
+    RuleWorkflow.Result generate(@RequestHeader(value="Authorization", defaultValue="") String auth,@RequestBody RuleWorkflow.Request request) {
+        authorize(auth);
+        return workflow.generate(request);
+    }
+
+    @PostMapping("/drafts")
+    RuleWorkflow.Result stage(@RequestHeader(value="Authorization", defaultValue="") String auth,@RequestBody Change change) {
+        authorize(auth);
+        return workflow.stage(change.rule(),change.reason());
+    }
+
+    @GetMapping("/drafts")
+    List<RuleWorkflow.Proposal> pending(@RequestHeader(value="Authorization", defaultValue="") String auth) {
+        authorize(auth);
+        return store.pending();
+    }
+
+    @DeleteMapping("/drafts/{id}")
+    void reject(@RequestHeader(value="Authorization", defaultValue="") String auth,@PathVariable String id) {
+        authorize(auth);
+        store.discard(id);
+    }
+
+    @PostMapping("/drafts/{id}/approve")
+    Rule approve(@RequestHeader(value="Authorization", defaultValue="") String auth,@PathVariable String id) {
+        authorize(auth);
+        return workflow.approve(id);
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    ResponseEntity<?> failure(ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode()).body(Map.of("detail",Objects.toString(e.getReason(),"Request denied")));
+    }
+
     @GetMapping("/rules")
     List<Rule> rules(@RequestHeader(value="Authorization", defaultValue="") String auth) {
         authorize(auth);
@@ -64,8 +121,7 @@ final class ShieldController {
     @PostMapping("/rules")
     Rule publish(@RequestHeader(value="Authorization", defaultValue="") String auth, @RequestBody Change change) {
         authorize(auth);
-        PolicyEngine.require(change.rule() != null, "Missing rule");
-        return store.publish(change.rule(), change.reason());
+        return workflow.baseline(change.rule(), change.reason());
     }
 
     @GetMapping("/events")

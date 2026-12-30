@@ -1,5 +1,10 @@
 package io.github.najctl.shield.host;
 
+import java.net.URI;
+import io.github.najctl.shield.engine.Distribution;
+import org.springframework.amqp.core.FanoutExchange;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.ObjectProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,7 +22,29 @@ public class ShieldHostAutoConfiguration {
     }
 
     @Bean
-    ShieldController shieldController(PolicyStore store, @Value("${spring-shield.host.admin-token}") String token) {
-        return new ShieldController(store, token);
+    GroqBuilder groqBuilder(ObjectMapper mapper,@Value("${GROQ_API_KEY:}") String key,
+                            @Value("${spring-shield.host.groq-model:openai/gpt-oss-20b}") String model) {
+        return new GroqBuilder(mapper,key,model,URI.create("https://api.groq.com/openai/v1/chat/completions"));
+    }
+
+    @Bean
+    @ConditionalOnProperty(name="spring-shield.rabbit.enabled",havingValue="true")
+    FanoutExchange shieldPolicyExchange() { return new FanoutExchange(Distribution.EXCHANGE); }
+
+    @Bean
+    RuleWorkflow shieldWorkflow(PolicyStore store,GroqBuilder builder,ObjectMapper mapper,
+                                ObjectProvider<RabbitTemplate> rabbit,@Value("${spring-shield.rabbit.enabled:false}") boolean enabled) {
+        return new RuleWorkflow(store,builder,mapper,()->{
+            if (!enabled) return;
+            try { rabbit.getObject().convertAndSend(Distribution.EXCHANGE,"","refresh"); }
+            catch (RuntimeException failure) {
+                org.slf4j.LoggerFactory.getLogger(RuleWorkflow.class).warn("Policy saved. RabbitMQ unavailable, clients will poll.");
+            }
+        });
+    }
+
+    @Bean
+    ShieldController shieldController(PolicyStore store, @Value("${spring-shield.host.admin-token}") String token, RuleWorkflow workflow) {
+        return new ShieldController(store, token, workflow);
     }
 }
