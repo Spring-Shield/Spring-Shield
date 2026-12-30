@@ -1,6 +1,8 @@
 # Spring Shield
 
-The client runs inside a Spring MVC service. Before its controller runs, the client sends a small set of trusted facts to the Shield host. The host finds the service from its key, checks the current rule versions, saves the decision, and replies. Only an allow decision lets the controller run. No model or broker is needed for this path.
+The client runs inside each Spring MVC service. It downloads rules for that service, compiles CEL guards locally and checks requests before the controller runs. RabbitMQ announces rule updates. The client always retrieves the actual snapshot from the authenticated host. Groq drafts rules for administrators and stays outside the request path.
+
+**Start with [Rule builder and local enforcement](RULE_ENGINE.md)** for plugin setup, the confidential download example, approvals and failure tests.
 
 ## Run on Windows
 
@@ -9,9 +11,9 @@ The client runs inside a Spring MVC service. Before its controller runs, the cli
 3. Run `.\run.ps1` from this folder. Leave the terminal open. Unless SHIELD_ADMIN_TOKEN is already set, the script prints a fresh admin token for this run. Keep it private. Avoid terminal recording or sharing this screen.
 4. When you see Started ShieldApplication, open [the console](http://127.0.0.1:8098/). Paste the token into **Admin token** and click **Sign in**. Reloading the browser signs you out. Stop the server with Ctrl+C.
 5. **Rule library** shows 60 active policies on first start. Search for SUP-02. Edit the rule, type a reason and publish to create a new version. Pausing also creates a version. To undo an edit, copy the values from history into another version. A conflicting save returns HTTP 409. Refresh before trying again.
-6. **Test a request** starts with a technician assignment. Click **Run check**. With the initial policy it allows OPEN. Change OPEN to RESOLVED and run again. SUP-02 blocks it. This preview does not create a log entry.
-7. **Service keys** issues one key per service. Choose it-support-service and copy the key once into that service's secret configuration. Revoking immediately stops subsequent calls using the key.
-8. **Decision log** shows actual client checks. Expand a row for the facts, decision ID and exact policy versions. **Export for Investigator** downloads the version 2 rule, case and alert messages in order. Review data before sharing.
+6. **Test a request** checks baseline rules only. It starts with a technician assignment. Click **Run check**. With the initial policy it allows OPEN. Change OPEN to RESOLVED and run again. SUP-02 blocks it. This preview does not create a log entry.
+7. **Service keys** issues one key per service. Choose it-support-service and copy the key once into that service's secret configuration. Revocation stops new authenticated host calls. Clients discard local policy when the next sync is rejected.
+8. **Decision log** shows central checks and asynchronously reported local blocks. Expand a row for the facts, decision ID and exact policy versions. **Export for Investigator** downloads the version 2 rule, case and alert messages in order. Review data before sharing.
 
 ## Connect a service
 
@@ -36,7 +38,7 @@ spring-shield.client.timeout=2s
 
 Provide a Spring bean implementing [ContextResolver](shield-client-starter/src/main/java/io/github/najctl/shield/client/ContextResolver.java). This is the business-specific part. [ClientServiceTest](shield-server/src/test/java/io/github/najctl/shield/integration/ClientServiceTest.java) shows the wiring with controlled test inputs. Replace those inputs with authenticated state and database lookups. Never copy identity, tenant, roles or booleans from an untrusted request. Recheck changing business conditions at write time in the service.
 
-For Enterprise IT map PUT /api/support-tickets/{id}/assignment to support.assign-technician. Resolve the actor from authentication and the company from the ticket. Read status and technician eligibility from trusted records. The request sent to POST /shield/v1/evaluate with Authorization Bearer and the service key has this shape.
+For Enterprise IT map PUT /api/support-tickets/{id}/assignment to support.assign-technician. Resolve the actor from authentication and the company from the ticket. Read status and technician eligibility from trusted records. The resolver builds a Context with these fields. This is also the payload for the legacy POST /shield/v1/evaluate endpoint.
 
 ```json
 {
@@ -55,12 +57,12 @@ For Enterprise IT map PUT /api/support-tickets/{id}/assignment to support.assign
 }
 ```
 
-The filter runs at order 0 on /* for inbound REQUEST dispatches reaching it. Authentication and any required identity filters must run earlier. A null context denies locally. Do not consume the request body in a filter without making it replayable. If business data is only available later, keep the route check and call ShieldClient.check again before the write. This servlet starter does not cover WebFlux, message consumers or internal Java calls automatically.
+The filter runs at order 0 on /* for inbound REQUEST dispatches reaching it. Authentication and any required identity filters must run earlier. A null context denies locally. Do not consume the request body in a filter without making it replayable. Resolve counted actions once per request. Calling check twice on a counted action increments twice. This servlet starter does not cover WebFlux, message consumers or internal Java calls automatically.
 
-- A deny returns 403. A host error, invalid credential, timeout or resolver exception returns 503. Both stop the controller. The X-Shield-Incident header links evaluated requests to the log.
+- A deny returns 403. A missing or expired snapshot, rejected sync credential or resolver error returns 503. A plugin error blocks the affected action with 403. Both stop the controller. The X-Shield-Incident header links evaluated requests to the log.
 - Every matching enabled rule must pass and an exact enabled service/action rule must exist. A missing fact blocks. Review coverage before enabling the filter. Unmapped paths, including health endpoints, will be denied.
-- The operators are eq for typed equality, in for a scalar in a list, any for overlapping lists, and max for a nonnegative number at or below a limit. Values use JSON syntax.
-- A star matches all services or actions. A pattern such as *.monitored matches an action ending in .monitored. The original examples include six suffix policies. These do not automatically apply to unrelated actions. To enforce CORE-09 for equipment.list, create an exact equipment-service rule for equipment.list using the max operator on requests_in_60s and supply an accurate counter from the service. The host does not count traffic itself.
+- The baseline operators are eq for typed equality, in for a scalar in a list, any for overlapping lists, and max for a nonnegative number at or below a limit. Values use JSON syntax.
+- A star matches all services or actions. A pattern such as *.monitored matches an action ending in .monitored. The original examples include six suffix policies. These do not automatically apply to unrelated actions. To enforce CORE-09 for equipment.list, create an exact equipment-service rule for equipment.list using the max operator on requests_in_60s and supply an accurate counter from the service. For new limits use a local counter guard as described in RULE_ENGINE.md.
 - The initial catalogue is a snapshot of agents/investigator/fixtures/rules.json with the example inputs removed. It includes CORE-09 versions 1 and 2. The host loads initial policies only when its policy table is empty. Validate these example-derived policies with business owners before use with real people.
 
 ## Host and data
