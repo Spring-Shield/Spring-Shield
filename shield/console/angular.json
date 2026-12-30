@@ -43,6 +43,14 @@
             }
           },
           "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "buildTarget": "console:build:development",
+            "host": "127.0.0.1",
+            "proxyConfig": "proxy.conf.json"
+          }
         }
       }
     }

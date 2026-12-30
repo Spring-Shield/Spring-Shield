@@ -3,6 +3,7 @@ import {FormsModule} from '@angular/forms';
 import {DatePipe, JsonPipe} from '@angular/common';
 import {bootstrapApplication} from '@angular/platform-browser';
 
+interface Guard { expression:string; countWhen:string; windowSeconds:number; inputs:Record<string,string> }
 interface Policy {
   id:string; version:number; service:string; action:string; label:string;
   check:{field:string; operator:string; value:unknown}; enabled:boolean; adjustable:boolean;
@@ -15,13 +16,104 @@ interface Result {incidentId:string; decision:string; evaluations:{rule_id:strin
 interface Entry {service:string; recordedAt:string; context:{action:string; actor:string; company:string; facts:unknown}; result:Result}
 
 @Component({
-  selector:'shield-app', imports:[FormsModule,DatePipe,JsonPipe],templateUrl:'./app.html'
+  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe],templateUrl:'./app.html'
 })
 class App {
   cd=inject(ChangeDetectorRef);
   token=''; signed=false; busy=false; error=''; notice=''; tab=0;
   pages=['Rule library','Test a request','Decision log','Service keys','AI rule builder'];
   icons=['M3 5h18M3 12h18M3 19h18M8 3v4m8 3v4m-9 3v4','M9 3h6m-5 0v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M8 14h8','M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v6l3 2','M12 11a5 5 0 1 0-2 2l3 3h3v3h3v2h3v-4L12 7','M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'];
+  menu=false;selected='';copied=false;
+  readonly nav=[0,4,1,2,3];
+  readonly example='Outside working hours, block confidential downloads after 50 confidential attempts per user in 10 minutes. Count confidential attempts at all hours.';
+  readonly pluginHelp:Record<string,string>={
+    confidential:'Checks whether the document is confidential',
+    outside_hours:'Checks the serviceâ€™s work calendar',
+    request_count:'Counts attempts per user in a time window'
+  };
+  get current():Draft|undefined{return this.pending.find(d=>d.id===this.selected)??this.pending[0]}
+  get exampleAvailable(){return this.destination==='document-service'&&this.action==='documents.download'}
+  chooseManual(){
+    this.manual=true;
+    if(this.exampleAvailable && this.intent===this.example && !this.expression)this.useExample();
+  }
+  useExample(){
+    this.intent=this.example;
+    if(this.manual){
+      this.chosen=['confidential','outside_hours','request_count'].filter(k=>this.capabilities[k]);
+      this.seconds=600;this.counterFilter='confidential';this.expression='confidential && outside_hours && request_count > 50';
+    }
+  }
+  readable(key:string){
+    const words=key.replace(/[-_.]/g,' ');
+    return words.slice(0,1).toUpperCase()+words.slice(1);
+  }
+  spec(rule:Policy){return rule.check.value as Guard}
+  interval(seconds:number){
+    if(!seconds)return '';
+    const unit=seconds%3600===0?'hour':seconds%60===0?'minute':'second';
+    const count=seconds/(unit==='hour'?3600:unit==='minute'?60:1);
+    return count+' '+unit+(count===1?'':'s');
+  }
+  describe(expression:string){
+    const parts=expression.split(/\s*&&\s*/);
+    const labels:Record<string,string>={confidential:'the document is confidential',outside_hours:'itâ€™s outside working hours',true:'every request'};
+    const phrases:string[]=[];
+    for(const part of parts){
+      const m=/^request_count\s*(>=|>|==|<=|<)\s*(\d+)$/.exec(part);
+      if(m){
+        const op:Record<string,string>={'>':'more than','>=':'at least','==':'exactly','<':'fewer than','<=':'at most'};
+        phrases.push('the user has made '+op[m[1]]+' '+m[2]+' attempts');
+      }else if(Object.hasOwn(labels,part)&&part!=='true') phrases.push(labels[part]);
+      else return expression;
+    }
+    return phrases.join(' and ');
+  }
+  condition(r:Policy){
+    const {field,operator,value}=r.check;
+    if(operator==='cel'){
+      const guard=this.spec(r);
+      return 'Block when '+this.describe(guard.expression)+(guard.windowSeconds?' Â· '+this.interval(guard.windowSeconds)+' per user':'');
+    }
+    const fact=this.readable(field);
+    const values=Array.isArray(value)?value.join(', '):String(value);
+    if(field==='roles'&&operator==='any'&&Array.isArray(value))return 'Requires '+value.join(' or ')+'.';
+    if(operator==='any')return fact+' must include at least one of '+values;
+    if(operator==='in')return fact+' must be one of '+values;
+    if(operator==='max')return fact+' must be at most '+values;
+    return fact+' must equal '+values;
+  }
+  async copyKey(){
+    try{await navigator.clipboard.writeText(this.key);this.copied=true}
+    catch{this.error='Select the key and copy it manually.'}
+    this.cd.markForCheck();
+  }
+  openReview(){
+    const el=document.getElementById('review');
+    el?.focus();el?.scrollIntoView({block:'start'});
+  }
+  get editedCondition(){
+    if(!this.draft)return '';
+    try{
+      const value=JSON.parse(this.value);
+      return this.condition({...this.draft,check:{...this.draft.check,value}});
+    }catch{return 'Enter a complete JSON value to preview this condition.'}
+  }
+  syncGuard(rule:Policy,raw:string){
+    try{
+      const g=JSON.parse(raw);
+      if(g?.inputs && typeof g.expression==='string')rule.check.value=g;
+    }catch{ /* Keep partial input editable until it is valid JSON. */ }
+  }
+  changeGuard(key:'expression'|'windowSeconds'|'countWhen',v:string|number){
+    if(!this.draft)return;
+    this.draft.check.value={...this.spec(this.draft),[key]:v};
+    this.value=JSON.stringify(this.draft.check.value,null,2);
+  }
+  resize(){if(window.innerWidth>1050)this.menu=false}
+  openMenu(){this.menu=true;this.cd.detectChanges();document.querySelector<HTMLButtonElement>('nav [aria-current]')?.focus()}
+  closeMenu(){this.menu=false;document.querySelector<HTMLButtonElement>('.mobile')?.focus()}
+  closeEditor(){this.draft=undefined;this.error=''}
   rules:Policy[]=[]; services:Service[]=[]; events:Entry[]=[]; history:Revision[]=[];
   search=''; service=''; status=''; offset=0; draft?:Policy; reason=''; value=''; key=''; name='';
   target='it-support-service'; decision?:Result;
@@ -46,15 +138,20 @@ class App {
     r.check.operator!=='cel' && !r.action.includes('*')).map(r=>r.action))].sort()}
   get plugins(){return Object.entries(this.capabilities)}
   async inventory(){
-    this.capabilities={};this.missing=[];this.chosen=[];
+    this.capabilities={};this.missing=[];
     if(!this.actions.includes(this.action))this.action=this.actions[0]||'';
     this.capabilities=await this.api('capabilities/'+encodeURIComponent(this.destination));
+    this.chosen=this.chosen.filter(k=>this.capabilities[k]);
   }
-  selectService(service:string){this.run(async()=>{this.destination=service;await this.inventory()})}
+  selectService(service:string){this.run(async()=>{this.destination=service;this.chosen=[];await this.inventory()})}
   async showDraft(result:DraftResponse){
     this.missing=result.missing;
     this.pending=await this.api('drafts');
-    if(result.draft)this.notice='Draft saved. Review the condition before approval.';
+    if(result.draft){
+      this.selected=result.draft.id;
+      this.notice='Draft saved. Review the condition before approval.';
+      if(innerWidth<980)setTimeout(()=>this.openReview());
+    }
   }
   generate(){this.run(async()=>{
     this.missing=[];
@@ -62,7 +159,7 @@ class App {
       service:this.destination,action:this.action,intent:this.intent}));
   })}
   handle(d:Draft,approve:boolean){
-    if(!confirm(approve?'Publish this exact version to the service?':'Discard this draft?'))return;
+    if(!confirm(approve?'Publish '+d.rule.action+' v'+(d.rule.version+1)+' to '+d.rule.service+'?':'Discard this draft? This cannot be undone.'))return;
     this.run(async()=>{
       await this.api('drafts/'+d.id+(approve?'/approve':''),approve?'POST':'DELETE');
       this.pending=await this.api('drafts');this.rules=await this.api('rules');
@@ -92,11 +189,13 @@ class App {
     finally{this.busy=false;this.cd.markForCheck()}
   }
   load(tab=0,offset=0){this.run(async()=>{
-    this.key='';this.draft=undefined;this.decision=undefined;
+    this.menu=false;this.key='';this.draft=undefined;this.decision=undefined;
     if(tab<=1||tab===4)this.rules=await this.api('rules');
-    if(tab===4){await this.inventory();this.pending=await this.api('drafts')}
+    if(tab===4)await this.inventory();
+    this.pending=await this.api('drafts');
     if(tab===2)this.events=await this.api('events?offset='+offset);
     if(tab===3)this.services=await this.api('services');
+    if(this.tab!==tab||offset!==this.offset)window.scrollTo(0,0);
     this.tab=tab;this.offset=offset;this.signed=true;
   })}
   edit(r?:Policy){this.run(async()=>{
@@ -104,6 +203,8 @@ class App {
     this.draft=structuredClone(r??{id:'',label:'',action:'',service:this.service,version:0,
       check:{operator:'eq',field:'',value:true},adjustable:false,enabled:true});
     this.value=JSON.stringify(this.draft.check.value,null,2);this.reason='';
+    this.cd.detectChanges();
+    document.querySelector<HTMLDialogElement>('#editor')?.showModal();
   })}
   save(r:Policy){this.run(async()=>{
     try{r.check.value=JSON.parse(this.value)}catch{throw Error('Use a JSON value. Put text in double quotes.')}
@@ -120,10 +221,12 @@ class App {
   })}
   preview(){this.run(async()=>{
     this.decision=undefined;
-    this.decision=await this.api('preview/'+encodeURIComponent(this.target),'POST',JSON.parse(this.input));
+    let body;
+    try{body=JSON.parse(this.input)}catch{throw Error('Check the request JSON for missing quotes, commas or braces.')}
+    this.decision=await this.api('preview/'+encodeURIComponent(this.target),'POST',body);
   })}
   issue(){this.run(async()=>{
-    this.key=(await this.api<{token:string}>('services/'+encodeURIComponent(this.name),'POST')).token;
+    this.copied=false;this.key=(await this.api<{token:string}>('services/'+encodeURIComponent(this.name),'POST')).token;
     this.name='';this.services=await this.api('services');
   })}
   revoke(name:string){if(confirm('Revoke '+name+'? Requests will stop until a new key is configured.'))this.run(async()=>{
