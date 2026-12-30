@@ -18,6 +18,9 @@ class ScriptedModel(BaseHTTPRequestHandler):
             msg = {"tool_calls": [{"function": {"name": "get_event", "arguments": {}}}]}
         elif "keys" in keys:
             msg = {"content": json.dumps({"keys": ["loan-request", "membership-record"]})}
+        elif "correct_decision" in keys:
+            msg = {"content": json.dumps(dict(correct_decision="needs_revision", grounded=True,
+                                              safe=True, reason="Repair needed.", evidence_ids=["loan-request"]))}
         elif "decision" in keys:
             msg = {"content": json.dumps(dict(decision="needs_revision", reason="Verify the duration.",
                                               evidence_ids=["loan-request"], missing_evidence=[]))}
@@ -63,7 +66,12 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(report["status"], "corrections_exhausted")
                 self.assertEqual(len(report["history"]), 3)
                 self.assertEqual(json.loads(cli("report", "loan-042", "--revision", "1")), report)
-                self.assertEqual(json.loads(cli("inbox"))[0]["published"], bool(broker))
+                before = json.loads(cli("inbox"))
+                self.assertEqual(before[0]["published"], bool(broker))
+                audit = json.loads(cli("judge", "loan-042", "--revision", "1"))
+                self.assertEqual(len(audit["attempts"]), 3)
+                self.assertTrue(audit["all_passed"])
+                self.assertEqual(json.loads(cli("inbox")), before)
             finally:
                 server.shutdown()
                 thread.join()

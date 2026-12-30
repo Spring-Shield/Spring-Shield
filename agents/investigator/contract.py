@@ -91,10 +91,28 @@ def validate_message(message):
     return message
 
 
+def strict_json(raw):
+    """Reject ambiguous fields, invalid Unicode and non-finite numbers at trust boundaries."""
+    def unique(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError("Repeated JSON key")
+            obj[k] = v
+        return obj
+
+    try:
+        value = json.loads(raw, object_pairs_hook=unique)
+        json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return value
+    except RecursionError as exc:
+        raise ValueError("JSON nesting too deep") from exc
+
+
 def parse_message(body):
     require(len(body) <= MAX_MESSAGE_BYTES, "Message exceeds the size limit.")
     try:
-        message = json.loads(body)
+        message = strict_json(body)
     except (ValueError, RecursionError) as error:
         raise ContractError("Message is not valid JSON.") from error
     return validate_message(message)

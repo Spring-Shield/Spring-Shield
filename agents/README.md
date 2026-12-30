@@ -1,6 +1,6 @@
-# Spring Shield · Two-agent workflow
+# Spring Shield · Investigator, Reviewer and LLM Judge
 
-The **orchestrator** reads RabbitMQ. The **Investigator** suggests a response. The **Decision Reviewer** independently loads the original records, checks the proposal and asks a separate model call to assess the reasoning. LangGraph decides what happens next. A human makes the final decision. Nothing activates a rule.
+The **orchestrator** reads RabbitMQ. The **Investigator** suggests a response. The **Decision Reviewer** independently loads the original records, checks the proposal and asks a separate model call to assess the reasoning. LangGraph decides what happens next. The [LLM Judge](llm-judge/README.md) independently evaluates the Reviewer on demand, outside the delivery path. A human makes the final decision. Nothing activates a rule.
 
 ## Run one case on Windows with Groq
 
@@ -55,7 +55,17 @@ Look at **history** for every proposal and review, **review.reason** for the lat
 - [Reviewer](decision-reviewer/reviewer.py) checks IDs, scope, citations, editable parameters and rule versions. It uses independent records and a new prompt. Large review requests above 12,000 UTF-8 bytes are routed to manual review. Invalid model verdicts cannot approve a proposal. Model review can still miss errors.
 - Reports and admin inbox entries are saved in one SQLite transaction. The worker publishes a persistent JSON envelope with type admin_review, investigation_id and report to **shield.admin.review.v1** before acknowledging the input alert. The administrator service should deduplicate by investigation_id. A crash between broker confirmation and recording publication can produce a duplicate. Published means accepted by RabbitMQ, not opened by a person.
 - The local inbox command reads SQLite. The direct command also runs both agents but writes only the local inbox. Publish the same alert through the worker to deliver an unpublished report. Legacy single-agent reports are re-evaluated on the next alert. Use trusted local access and restrict RabbitMQ permissions because the admin queue contains reports across companies.
-- No admin UI, external notification service, Judge, Java publisher or enforcement action is included. See [input contract and provider options](investigator/README.md).
+- No admin UI, external notification service, Java publisher or enforcement action is included. See [input contract and provider options](investigator/README.md).
+
+## Compare all 13 cases through RabbitMQ
+
+With the broker running and Groq configured, run this from investigator. This uses connection-private queues for all three agents and leaves normal queues untouched.
+
+```powershell
+.\.venv\Scripts\python.exe evaluate.py --rabbitmq --provider groq
+```
+
+See the [full comparison guide](llm-judge/README.md#full-rabbitmq-comparison-with-groq) for the scoring rules and report.
 
 ## Tests
 

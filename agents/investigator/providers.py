@@ -4,6 +4,7 @@ import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from contract import strict_json
 from investigation import ModelError, OllamaChat
 
 HOSTS = {
@@ -140,9 +141,11 @@ def read_message(payload):
     for call in message.get("tool_calls") or []:
         function = call["function"]
         try:
-            arguments = json.loads(function["arguments"])
+            arguments = strict_json(function["arguments"])
         except (ValueError, TypeError):
             arguments = None
+        if not isinstance(call["id"], str) or not isinstance(function["name"], str):
+            raise ValueError("Invalid tool request.")
         calls.append({"id": call["id"], "function": {"name": function["name"], "arguments": arguments}})
     return {"role": "assistant", "content": message.get("content"), "tool_calls": calls}
 
@@ -191,8 +194,10 @@ class HostedChat:
                 return read_message(json.load(response))
         except HTTPError as error:
             if error.code == 400:
-                stage = "tool lookup" if tools is not None else (
-                    "evidence selection" if schema and "keys" in schema.get("properties", {}) else "report")
+                fields = (schema or {}).get("properties", {})
+                stage = ("tool lookup" if tools is not None else "evidence selection" if "keys" in fields
+                         else "review" if "decision" in fields else "judge" if "correct_decision" in fields
+                         else "report")
                 raise ProviderHTTPError(self.provider, 400, f"During {stage}. {rejection_reason(error)}.") from error
             raise ProviderHTTPError(self.provider, error.code) from error
         except (URLError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as error:
