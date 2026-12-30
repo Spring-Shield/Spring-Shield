@@ -41,22 +41,27 @@
 @if(draft;as d){
 <div class="shade"><dialog open aria-label="Rule editor"><div class="heading"><h2>{{d.version?'Edit rule':'New rule'}}</h2><button (click)="draft=undefined;error=''">Close</button></div>
 <label>Label<input [(ngModel)]="d.label"></label>
+@if(d.check.operator==='cel'){
+<p>{{d.service}} · {{d.action}} · v{{d.version}}</p>
+<label>Block when the CEL expression is true<textarea rows="13" [(ngModel)]="value"></textarea></label>
+} @else {
 <div class="pair"><label>Rule ID<input [(ngModel)]="d.id" [disabled]="!!d.version"></label>
 <label>Service<input list="names" [(ngModel)]="d.service"></label></div>
 <label>Action<input [(ngModel)]="d.action"></label>
 <div class="pair"><label>Fact name<input [(ngModel)]="d.check.field"></label>
 <label>Operator<select [(ngModel)]="d.check.operator"><option value="eq">Equals</option><option value="in">Is one of</option><option value="any">Shares any item</option><option value="max">At most</option></select></label></div>
 <label>Value in JSON<input [(ngModel)]="value" placeholder='true, 10, "OPEN" or ["hr","finance"]'></label>
+}
 <label><input type="checkbox" [(ngModel)]="d.enabled"> Active</label>
 <label>Reason for change<input [(ngModel)]="reason"></label>
 @if(error){<p role="alert">{{error}}</p>}
-<button class="primary" [disabled]="busy||!reason.trim()" (click)="save(d)">Publish version {{d.version+1}}</button>
+<button class="primary" [disabled]="busy||!reason.trim()" (click)="save(d)">{{d.check.operator==='cel'?'Save draft':'Publish version '+(d.version+1)}}</button>
 @if(history.length){<h3>Version history</h3>}
 @for(h of history;track h.rule.version){<details><summary>v{{h.rule.version}} · {{h.reason}} · {{h.changedAt|date:'short'}}</summary><pre>{{h.rule|json}}</pre></details>}
 </dialog></div>}
 }
 @if(tab===1){
-<p>Check facts against current rules. This does not write to the decision log.</p>
+<p>Preview baseline rules. Actions with a CEL guard require a local service check and are blocked here.</p>
 <div class="pair"><article class="panel"><label>Service<input list="names" [(ngModel)]="target" (ngModelChange)="decision=undefined"></label>
 <label>Request JSON<textarea rows="19" [(ngModel)]="input" (ngModelChange)="decision=undefined"></textarea></label>
 <button class="primary" (click)="preview()">Run check</button></article>
@@ -65,7 +70,7 @@
 @for(e of result.evaluations;track $index){<div class="row"><span>{{e.rule_id||'Coverage'}} {{e.version?'v'+e.version:''}}<code>{{e.reason}}</code></span><span class="badge" [class.bad]="e.result==='block'">{{e.result}}</span></div>}
 } @else {<p>Run the check to see which rules match.</p>}</article></div>}
 @if(tab===2){
-<p>Requests evaluated by the host, newest first. Expand a decision to see the facts and rule versions.</p>
+<p>Host decisions and reported local blocks, newest first. Expand a decision to see the facts and rule versions.</p>
 <article class="panel">@for(e of events;track e.result.incidentId){
 <details><summary><span class="badge" [class.bad]="e.result.decision==='block'">{{e.result.decision}}</span> &nbsp; {{e.context.action}} · {{e.context.company}} · {{e.recordedAt|date:'medium'}}</summary>
 <button (click)="download(e)">Export for Investigator</button><pre>{{e|json}}</pre></details>
@@ -78,4 +83,46 @@
 @if(key){<p>Copy now. You cannot view this key again.</p><pre>{{key}}</pre><button (click)="key=''">Hide key</button>}
 @for(s of services;track s.service){<div class="row"><span>{{s.service}}<code>Issued {{s.issuedAt|date:'medium'}}</code></span><button (click)="revoke(s.service)">Revoke</button></div>}
 </article>}
+@if(tab===4){
+<p>Describe a condition that should block a request. Groq drafts it. Only an approved rule reaches the service.</p>
+<div class="pair">
+<article class="panel">
+<label>Service<select [ngModel]="destination" (ngModelChange)="selectService($event)" [disabled]="busy">
+@for(n of names;track n){<option>{{n}}</option>}</select></label>
+<label>Action<select [(ngModel)]="action" [disabled]="busy">
+@for(a of actions;track a){<option>{{a}}</option>}</select></label>
+<label>When should Shield block the request?<textarea rows="5" [(ngModel)]="intent" maxlength="1000"
+ placeholder="Outside working hours, block confidential downloads after 50 per user in 10 minutes."></textarea></label>
+<label><input type="checkbox" [(ngModel)]="manual"> Write the condition manually</label>
+@if(manual){
+<label>Inputs used by the condition</label>
+@for(item of plugins;track item[0]){
+<label><input type="checkbox" [checked]="chosen.includes(item[0])" (change)="togglePlugin(item[0])"> {{item[0]}}</label>}
+@if(chosen.includes('request_count')){
+<label>Window in seconds<input type="number" min="1" max="86400" [(ngModel)]="seconds"></label>
+<label>Count when (CEL)<input [(ngModel)]="counterFilter" placeholder="confidential"></label>}
+<label>Block when (CEL)<textarea rows="3" [(ngModel)]="expression" placeholder="confidential &amp;&amp; outside_hours &amp;&amp; request_count > 50"></textarea></label>
+<button class="primary" [disabled]="busy||!intent.trim()||!action||!chosen.length||!expression.trim()" (click)="manualDraft()">Validate and save draft</button>
+} @else {
+<button class="primary" [disabled]="busy||!intent.trim()||!action||!plugins.length" (click)="generate()">Draft with Groq</button>
+<p>Groq receives the text, action and available plugin names and types. Keep private data out of this field.</p>}
+</article>
+<article class="panel"><h2>Available plugins</h2>
+<p>Shared by the service instances that checked in during the last 90 seconds.</p>
+@for(item of plugins;track item[0]){<div class="row"><code>{{item[0]}}</code><span class="badge">{{item[1]}}</span></div>}
+@empty {<p role="alert">No live plugins. Connect the service and enable its plugins, then refresh.</p>}
+@if(missing.length){<p role="alert">Draft paused. Missing capability or clarification needed · {{missing.join(', ')}}</p>}
+</article></div>
+<h2 style="margin:26px 0 14px">Awaiting approval · {{pending.length}}</h2>
+@for(item of pending;track item.id){
+<article class="panel" style="margin-bottom:14px">
+<strong>{{item.rule.service}} · {{item.rule.action}} · v{{item.rule.version+1}}</strong>
+<h3>{{item.rule.label}}</h3>
+<p>{{item.reason}} · {{item.createdAt|date:'medium'}}</p>
+<strong>{{item.rule.enabled?'Block when this expression is true':'Pause this guard'}}</strong>
+<pre>{{item.rule.check.value|json}}</pre>
+<button class="primary" [disabled]="busy" (click)="handle(item,true)">Approve and publish</button>
+<button [disabled]="busy" (click)="handle(item,false)">Discard</button></article>
+} @empty {<p>No drafts waiting for review.</p>}
+}
 </section></main>}
