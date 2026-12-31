@@ -153,8 +153,27 @@ def finance():
     assert any(row["id"] == right["id"] and row["status"] == "PAID" for row in rows)
 
 
+def notification():
+    verify_application({"notification-service", "finance-service", "software-access-service", "equipment-service",
+                        "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    employee, send_employee = client("alpha-technician")
+    assert admin["companyId"] == employee["companyId"]
+    mine = {"companyId": employee["companyId"], "employeeId": employee["employeeId"]}
+    root = "/api/notifications"
+    created = send_admin("POST", root, 201, body={**mine, "eventId": str(uuid4()),
+        "message": "Verify local Shield protection for this notification."})
+    assert any(row["id"] == created["id"] and row["status"] == "UNREAD"
+               for row in send_employee("GET", root, params=mine))
+    read = root + "/" + created["id"] + "/read"
+    send_employee("PUT", read, 204, params=mine)
+    assert any(row["id"] == created["id"] and row["status"] == "READ"
+               for row in send_employee("GET", root, params=mine))
+    send_employee("PUT", read, 403, params=mine)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "software": software, "finance": finance, "equipment": equipment}
+    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "equipment": equipment}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()

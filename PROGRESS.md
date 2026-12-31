@@ -79,3 +79,9 @@
 - Maven used `-Dmaven.repo.local=C:\Users\HP\.m2\repository` and exited 0 for Shield, the integration module, config server and Finance. The launcher made the stack healthy and the application roster showed five connected services.
 - `verify-enterprise-services.py finance` exited 0. Invoice list and PDF returned 200, invoice creation returned 201, an amount mismatch received a Shield 403, and the valid approval and payment each returned 204. The PDF began with `%PDF-`, and the reloaded invoice was recorded as PAID.
 - `verify-enterprise-shield.py --incident 04548f7d-f421-4643-9e6e-98559159cf91 --timeout 30` returned dashboard HTTP 200 and status `reviewed`. The original agent statuses and the administrator rejection are still present.
+
+## Notification
+
+- The resolver verifies the Keycloak caller, checks the recipient in the company directory on send, and reads recipient and unread state from tenant-scoped PostgreSQL on mark-read. The existing RabbitMQ consumer is outside this HTTP filter.
+- Maven packaged with the existing `C:\Users\HP\.m2\repository` cache. The notification container, RabbitMQ, and gateway reached healthy status, and `verify-enterprise-services.py notification` listed six connected services under the Enterprise IT application.
+- The live probe exited 0. Notification creation returned 201, the recipient's inbox returned 200, and marking it read returned 204. The next inbox read showed READ for the same item. Shield returned 403 when the recipient attempted to mark it read again.
