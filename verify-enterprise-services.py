@@ -79,8 +79,30 @@ def support():
     send_admin("PUT", ticket + "/assignment", 403, body=request, params=params)
 
 
+def equipment():
+    verify_application({"equipment-service", "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    employee, send_employee = client("alpha-technician")
+    params = {"companyId": admin["companyId"]}
+    assert admin["companyId"] == employee["companyId"]
+    mine = {**params, "employeeId": employee["employeeId"]}
+    assets = "/api/equipment"
+    send_admin("GET", assets, params=params)
+    created = send_admin("POST", assets, 201, body={**params, "assetTag": "SHIELD-" + uuid4().hex[:10],
+        "name": "Shield live verification equipment"})
+    asset = assets + "/" + created["id"]
+    send_admin("PUT", asset + "/assignment", 204, body={"employeeId": employee["employeeId"]}, params=params)
+    items = send_employee("GET", assets + "/mine", params=mine)
+    assert any(item["id"] == created["id"] and item["employeeId"] == employee["employeeId"] for item in items)
+    send_admin("DELETE", asset + "/assignment", 204, params=params)
+    history = send_admin("GET", asset + "/history", params=params)
+    assert [event["action"] for event in history] == ["RETURNED", "ASSIGNED"]
+    assert all(event["employeeId"] == employee["employeeId"] for event in history)
+    send_admin("DELETE", asset + "/assignment", 403, params=params)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("service", choices=["support"])
-    args = parser.parse_args()
-    support()
+    probes = {"support": support, "equipment": equipment}
+    parser.add_argument("service", choices=probes)
+    probes[parser.parse_args().service]()

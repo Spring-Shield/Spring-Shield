@@ -59,3 +59,10 @@
 - IT Support verifies the Keycloak identity and reads active employee and technician records from the directory and ticket state from tenant-scoped PostgreSQL. The service still locks and checks the ticket before updating it.
 - Re-read the stored case `04548f7d-f421-4643-9e6e-98559159cf91`. It recorded the decisive CEL rule and version and the block, but omitted the actual Redis counter value. The Investigator explicitly requested this count. The Reviewer model returned approval, and the Reviewer's validation converted that to `needs_evidence` because the proposal itself needed more evidence. The stored review has `source=validation` and `error_code=needs_evidence`. The original case, report, and administrator decision were left intact.
 - Remaining services need individual resolver and live checks. For services with internal callers, first confirm which routes and authenticated identities must continue to work. The 13-case evaluation remains paused.
+
+## Equipment
+
+- Enabled Shield on all six Equipment routes using signed Keycloak claims, tenant-scoped PostgreSQL asset state, and the company directory for the assignment recipient. Retained the service's transactional asset checks.
+- Ran `mvn -Dmaven.repo.local=C:\Users\HP\.m2\repository -B -ntp -Dmaven.jar.forceCreation=true -f shield/pom.xml -pl shield-server -am install`. Build succeeded. The Shield reactor had 11 passing tests and 2 skips. The shared integration module, config server and Equipment service also built successfully.
+- Launched `./start-spring-shield.ps1 -SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b`. The gateway, Shield and Equipment were healthy. The application registry listed three connected services: document-service, equipment-service and it-support-service.
+- The live `verify-enterprise-services.py equipment` check exited 0. Shield evaluated company list 200, create 201, assign 204, personal list 200, return 204, and history 200. History showed ASSIGNED and RETURNED for the same employee. A second return was blocked with HTTP 403 and a Shield incident header.

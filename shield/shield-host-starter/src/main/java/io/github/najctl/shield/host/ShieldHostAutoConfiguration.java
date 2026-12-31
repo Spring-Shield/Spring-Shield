@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -20,15 +21,21 @@ public class ShieldHostAutoConfiguration {
     PolicyStore shieldPolicyStore(JdbcTemplate jdbc, ObjectMapper mapper, TransactionTemplate tx,
                                   @Value("${spring-shield.host.document-token:}") String documentToken,
                                   @Value("${spring-shield.host.application-token:}") String applicationToken,
-                                  @Value("${spring-shield.host.support-token:}") String supportToken) throws Exception {
+                                  Environment environment) throws Exception {
         var store = new PolicyStore(jdbc, mapper, tx);
         if (!applicationToken.isBlank()) store.provisionEnterpriseApplication(applicationToken);
         if (!documentToken.isBlank()) store.provisionDocumentKey(documentToken);
-        if (!supportToken.isBlank()) {
-            store.provisionService("it-support-service",supportToken);
-            store.installCoverage("/shield-support-policies.json");
-        }
+        provisionService(store, environment, "support", "it-support-service");
+        provisionService(store, environment, "equipment", "equipment-service");
         return store;
+    }
+
+    private void provisionService(PolicyStore store, Environment environment, String key, String service)
+            throws Exception {
+        String token = environment.getProperty("spring-shield.host." + key + "-token", "");
+        if (token.isBlank()) return;
+        store.provisionService(service, token);
+        store.installCoverage("/shield-" + key + "-policies.json");
     }
 
     @Bean
