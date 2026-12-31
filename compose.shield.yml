@@ -136,6 +136,22 @@ services:
     depends_on:
       shield-host:
         condition: service_started
+  finance-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_FINANCE_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_FINANCE_TOKEN:?Run start-spring-shield.ps1}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8087; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
   shield-host:
     labels:
       spring-shield.build: ${SHIELD_HOST_BUILD:-unbuilt}
@@ -147,6 +163,7 @@ services:
       SPRING_SHIELD_HOST_DOCUMENT_TOKEN: ${SHIELD_DOCUMENT_TOKEN}
       SPRING_SHIELD_HOST_SUPPORT_TOKEN: ${SHIELD_SUPPORT_TOKEN}
       SPRING_SHIELD_HOST_EQUIPMENT_TOKEN: ${SHIELD_EQUIPMENT_TOKEN}
+      SPRING_SHIELD_HOST_FINANCE_TOKEN: ${SHIELD_FINANCE_TOKEN}
       SPRING_SHIELD_HOST_SOFTWARE_TOKEN: ${SHIELD_SOFTWARE_TOKEN}
       GROQ_API_KEY: ${GROQ_API_KEY:?The Investigator .env needs GROQ_API_KEY}
       SPRING_SHIELD_HOST_GROQ_MODEL: ${SHIELD_DRAFT_MODEL:-openai/gpt-oss-20b}

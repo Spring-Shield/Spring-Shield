@@ -72,3 +72,10 @@
 - Shield resolved the signed caller, tenant, request owner, reviewer, status and access state using Keycloak, the employee directory and PostgreSQL. The standard client configuration now uses the existing Shield Redis instance.
 - The Shield, integration, config-server and Software Access modules packaged with the existing Maven cache. The first Docker startup timed out while Software Access and Equipment were starting. Both subsequently returned HTTP 200 on their health checks. The same launcher run with `-SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b` brought the gateway up and reported the Investigator worker connected.
 - `verify-enterprise-services.py software` exited 0. The application registry listed Software Access, Equipment, IT Support and Documents. The company list and personal list returned 200, request creation returned 201, and Shield blocked a grant before approval with 403. The subsequent approval, grant and revocation each returned 204. The final person-scoped read showed APPROVED and REVOKED.
+
+## Finance
+
+- Shield checks the authenticated Finance caller and tenant, reads invoice status and totals from PostgreSQL, and verifies the real purchase order and delivered state through the existing service clients. Existing locked invoice transitions still revalidate before updating.
+- Maven used `-Dmaven.repo.local=C:\Users\HP\.m2\repository` and exited 0 for Shield, the integration module, config server and Finance. The launcher made the stack healthy and the application roster showed five connected services.
+- `verify-enterprise-services.py finance` exited 0. Invoice list and PDF returned 200, invoice creation returned 201, an amount mismatch received a Shield 403, and the valid approval and payment each returned 204. The PDF began with `%PDF-`, and the reloaded invoice was recorded as PAID.
+- `verify-enterprise-shield.py --incident 04548f7d-f421-4643-9e6e-98559159cf91 --timeout 30` returned dashboard HTTP 200 and status `reviewed`. The original agent statuses and the administrator rejection are still present.

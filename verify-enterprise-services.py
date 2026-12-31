@@ -20,7 +20,7 @@ def client(username):
     opener = build_opener(HTTPCookieProcessor(cookies))
     session = shared.login(opener, username, os.environ["ENTERPRISE_IT_TEST_PASSWORD"])
 
-    def send(method, path, expected=200, body=None, params=None, protected=True):
+    def send(method, path, expected=200, body=None, params=None, protected=True, raw=False):
         headers = {session["csrfHeader"]: session["csrfToken"], "Content-Type": "application/json"}
         url = shared.ENTERPRISE + path + ("?" + urlencode(params) if params else "")
         status, response_headers, data = shared.request(
@@ -30,6 +30,8 @@ def client(username):
         if protected:
             assert incident, f"{method} {path}: Shield made no visible decision"
         print(f"{method} {path}: HTTP {status}; Shield {'yes' if incident else 'not on this route'}", flush=True)
+        if raw:
+            return data
         return json.loads(data) if data else None
 
     return session, send
@@ -125,8 +127,34 @@ def software():
                and item["accessStatus"] == "REVOKED" for item in rows)
 
 
+def finance():
+    verify_application({"finance-service", "software-access-service", "equipment-service", "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    accountant, send = client("alpha-finance")
+    assert admin["companyId"] == accountant["companyId"]
+    params = {"companyId": accountant["companyId"]}
+    orders = send_admin("GET", "/api/purchase-orders", params=params, protected=False)
+    deliveries = send_admin("GET", "/api/supplier-deliveries", params=params, protected=False)
+    delivered = {row["orderId"] for row in deliveries if row["status"] == "DELIVERED"}
+    order = next(row for row in orders if row["id"] in delivered and row["agreedTotal"] is not None)
+    root = "/api/invoices"
+    payload = {**params, "orderId": order["id"], "currency": order["currency"]}
+    send("GET", root, params=params)
+    incorrect = send("POST", root, 201, body={**payload, "invoiceNumber": "SHIELD-" + uuid4().hex[:10],
+        "amount": float(order["agreedTotal"]) + 1})
+    send("PUT", root + "/" + incorrect["id"] + "/approval", 403, params=params)
+    right = send("POST", root, 201, body={**payload, "invoiceNumber": "SHIELD-" + uuid4().hex[:10],
+        "amount": order["agreedTotal"]})
+    invoice = root + "/" + right["id"]
+    send("PUT", invoice + "/approval", 204, params=params)
+    send("PUT", invoice + "/payment", 204, params=params)
+    assert send("GET", invoice + "/pdf", params=params, raw=True).startswith(b"%PDF-")
+    rows = send("GET", root, params=params)
+    assert any(row["id"] == right["id"] and row["status"] == "PAID" for row in rows)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "software": software, "equipment": equipment}
+    probes = {"support": support, "software": software, "finance": finance, "equipment": equipment}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()
