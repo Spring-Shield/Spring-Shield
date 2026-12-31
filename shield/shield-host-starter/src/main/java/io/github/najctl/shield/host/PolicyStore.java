@@ -16,7 +16,9 @@ import static io.github.najctl.shield.engine.PolicyEngine.*;
 final class PolicyStore {
     record Revision(Rule rule, String reason, String changedAt) {}
     record Event(String service, Context context, Decision result, String recordedAt) {}
-    record ServiceKey(String service, String issuedAt, int connectedInstances) {}
+    static final String DEFAULT_APPLICATION = "enterprise-it-shield";
+    record ServiceKey(String service, String issuedAt, int connectedInstances, String application) {}
+    record Application(String application, String issuedAt, int services) {}
     record Investigation(String incidentId, String status, com.fasterxml.jackson.databind.JsonNode report,
                          String adminDecision, String adminReason, String decidedAt, String failureReason) {}
     private final TransactionTemplate tx;
@@ -31,8 +33,14 @@ final class PolicyStore {
         this.json = json;
         db.execute("create table if not exists ss_policy (id varchar(120), rev integer, payload text not null, primary key(id,rev))");
         db.execute("create table if not exists ss_service (service varchar(120) primary key, digest varchar(64) not null unique, issued varchar(40) not null)");
+        db.execute("create table if not exists ss_application (application varchar(63) primary key,digest varchar(64) unique,issued varchar(40) not null)");
+        db.update("insert into ss_application(application,issued) select ?,? where not exists (select 1 from ss_application where application=?)",
+            DEFAULT_APPLICATION,Instant.now().toString(),DEFAULT_APPLICATION);
+        db.execute("create table if not exists ss_service_owner (service varchar(120) primary key,application varchar(63) not null references ss_application(application))");
+        db.update("insert into ss_service_owner(service,application) select s.service,? from ss_service s where not exists (select 1 from ss_service_owner o where o.service=s.service)",DEFAULT_APPLICATION);
         db.execute("create table if not exists ss_service_provisioned (service varchar(120) primary key)");
         db.execute("create table if not exists ss_event (id varchar(36) primary key, created bigint not null, payload text not null)");
+        db.execute("alter table ss_event add column if not exists application varchar(63) default 'enterprise-it-shield' not null");
         db.execute("create index if not exists ss_created on ss_event(created)");
         db.execute("""
             create table if not exists ss_investigation (
@@ -130,8 +138,8 @@ final class PolicyStore {
 
     Decision evaluate(String service, Context c, boolean persist) {
         Decision d = decide(service, c, current());
-        if (persist) db.update("insert into ss_event(id,created,payload) values (?,?,?)",
-            d.incidentId(), System.currentTimeMillis(), encode(new Event(service, c, d, Instant.now().toString())));
+        if (persist) db.update("insert into ss_event(id,created,payload,application) values (?,?,?,?)",
+            d.incidentId(), System.currentTimeMillis(), encode(new Event(service, c, d, Instant.now().toString())),owner(service));
         return d;
     }
 
@@ -167,8 +175,8 @@ final class PolicyStore {
         require(decisive,"No blocking evaluation");
         tx.executeWithoutResult(status -> {
             long now = System.currentTimeMillis();
-            db.update("insert into ss_event(id,created,payload) values (?,?,?)",d.incidentId(),now,
-                encode(new Event(service,c,d,Instant.now().toString())));
+            db.update("insert into ss_event(id,created,payload,application) values (?,?,?,?)",d.incidentId(),now,
+                encode(new Event(service,c,d,Instant.now().toString())),owner(service));
             if (investigate) {
                 db.update("insert into ss_investigation(incident,status,next_send) values(?,?,?)",
                     d.incidentId(),"pending",now);
@@ -243,29 +251,21 @@ final class PolicyStore {
             (rs,i) -> read(rs.getString(1), Event.class), offset);
     }
 
-    List<ServiceKey> services() {
+    List<ServiceKey> services() { return services(null); }
+
+    List<ServiceKey> services(String application) {
         return db.query("""
-            select s.service,s.issued,(select count(*) from ss_cap c where c.service=s.service and c.seen>=?)
-            from ss_service s order by s.service
-            """,(rs,i)->new ServiceKey(rs.getString(1),rs.getString(2),rs.getInt(3)),System.currentTimeMillis()-90000);
+            select s.service,s.issued,(select count(*) from ss_cap c where c.service=s.service and c.seen>=?),o.application
+            from ss_service s join ss_service_owner o on o.service=s.service
+            """+(application==null?" order by s.service":" where o.application=? order by s.service"),
+            (rs,i)->new ServiceKey(rs.getString(1),rs.getString(2),rs.getInt(3),rs.getString(4)),
+            application==null?new Object[]{System.currentTimeMillis()-90000}:new Object[]{System.currentTimeMillis()-90000,application});
     }
 
     void provisionDocumentKey(String token) throws java.security.GeneralSecurityException {
-        require(token.matches("[a-f0-9]{64}"),"Invalid provisioned document service key");
-        String digest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-            .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        provisionService("document-service",token);
         tx.executeWithoutResult(status -> {
             String service="document-service";
-            boolean initialized=db.queryForObject("select count(*) from ss_service_provisioned where service=?",Long.class,service)>0;
-            var keys=db.queryForList("select digest from ss_service where service=?",String.class,service);
-            if (!initialized) {
-                if (keys.isEmpty()) register(service,digest);
-                else if (!keys.getFirst().equals(digest)) throw new IllegalStateException("Configured document key differs from the stored key");
-                db.update("insert into ss_service_provisioned(service) values(?)",service);
-            } else if (keys.isEmpty() || !keys.getFirst().equals(digest)) {
-                org.slf4j.LoggerFactory.getLogger(PolicyStore.class).warn(
-                    "The configured document key has been revoked or rotated. Set the current key before restarting the document client.");
-            }
             if (history("DOC-LIST").isEmpty()) {
                 history("DOC-02").stream().findFirst().map(Revision::rule)
                     .filter(rule -> service.equals(rule.service()) && "documents.download".equals(rule.action()))
@@ -275,9 +275,97 @@ final class PolicyStore {
         });
     }
 
+    void provisionService(String service,String token) {
+        require(token.matches("[a-f0-9]{64}"),"Invalid provisioned service key");
+        String digest=tokenDigest(token);
+        tx.executeWithoutResult(status -> {
+            boolean initialized=db.queryForObject("select count(*) from ss_service_provisioned where service=?",Long.class,service)>0;
+            var keys=db.queryForList("select digest from ss_service where service=?",String.class,service);
+            if (!initialized) {
+                if (keys.isEmpty()) register(service,digest);
+                else if (!keys.getFirst().equals(digest)) throw new IllegalStateException("Configured document key differs from the stored key");
+                db.update("insert into ss_service_provisioned(service) values(?)",service);
+            } else if (keys.isEmpty() || !keys.getFirst().equals(digest)) {
+                org.slf4j.LoggerFactory.getLogger(PolicyStore.class).warn(
+                    "Configured key revoked or rotated for {}. Update the service credential.",service);
+            }
+        });
+    }
+
+    void registerApplication(String application, String digest) {
+        require(validApplication(application), "Invalid application ID");
+        db.update("insert into ss_application(application,digest,issued) values (?,?,?)",
+            application,digest,Instant.now().toString());
+    }
+
+    void provisionEnterpriseApplication(String token) {
+        require(token.matches("[a-f0-9]{64}"),"Invalid Enterprise IT application key");
+        db.update("update ss_application set digest=? where application=? and digest is null",
+            tokenDigest(token),DEFAULT_APPLICATION);
+    }
+
+    List<Application> applications() {
+        return db.query("""
+            select a.application,a.issued,(select count(*) from ss_service_owner o join ss_service s on s.service=o.service
+                where o.application=a.application)
+            from ss_application a order by a.application
+            """,(rs,i)->new Application(rs.getString(1),rs.getString(2),rs.getInt(3)));
+    }
+
+    void verifyApplication(String application, String digest) {
+        if (db.queryForObject("select count(*) from ss_application where application=? and digest=?",
+                Long.class,application,digest)==0) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }
+
+    String eventApplication(String id) {
+        return db.query("select application from ss_event where id=?",(rs,i)->rs.getString(1),id)
+            .stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
+    private static boolean validApplication(String name) {
+        return name!=null && name.matches("[a-z0-9][a-z0-9-]{0,62}");
+    }
+
+    private static String tokenDigest(String token) {
+        try {
+            return HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String owner(String service) {
+        return db.query("select application from ss_service_owner where service=?",(rs,i)->rs.getString(1),service)
+            .stream().findFirst().orElse(DEFAULT_APPLICATION);
+    }
+
     void register(String name, String digest) {
+        register(DEFAULT_APPLICATION,name,digest);
+    }
+
+    void register(String application,String name,String digest) {
         require(name(name), "Invalid service name");
-        db.update("insert into ss_service(service,digest,issued) values (?,?,?)", name, digest, Instant.now().toString());
+        tx.executeWithoutResult(status->{
+            var owner=db.queryForList("select application from ss_service_owner where service=?",String.class,name);
+            if (!owner.isEmpty() && !owner.getFirst().equals(application))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"Service name belongs to another application");
+            if (owner.isEmpty()) {
+                if (!DEFAULT_APPLICATION.equals(application) && current().stream().anyMatch(rule->name.equals(rule.service())))
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,"Service name is reserved");
+                db.update("insert into ss_service_owner(service,application) values(?,?)",name,application);
+            }
+            db.update("insert into ss_service(service,digest,issued) values (?,?,?)", name, digest, Instant.now().toString());
+        });
+    }
+
+    void installCoverage(String resource) throws Exception {
+        try (var input=getClass().getResourceAsStream(resource)) {
+            var rules=json.readValue(input,Rule[].class);
+            tx.executeWithoutResult(status->{
+                for (Rule rule:rules) if (history(rule.id()).isEmpty()) add(rule,"Enterprise IT route coverage");
+            });
+        }
     }
 
     void revoke(String service) {

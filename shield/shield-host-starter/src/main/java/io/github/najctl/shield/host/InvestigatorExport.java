@@ -11,7 +11,7 @@ final class InvestigatorExport {
     static List<Object> messages(PolicyStore store, PolicyStore.Event event) {
         var c = event.context();
         var d = event.result();
-        var scope = Map.of("application", "enterprise-it-shield", "company", c.company());
+        var scope = Map.of("application", store.eventApplication(d.incidentId()), "company", c.company());
         var messages = new ArrayList<Object>();
         var evaluations = d.evaluations().stream().filter(e -> e.rule_id()!=null).toList();
         require(evaluations.size()<=64, "The Investigator supports up to 64 evaluations");

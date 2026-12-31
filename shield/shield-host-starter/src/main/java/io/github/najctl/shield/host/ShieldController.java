@@ -162,6 +162,43 @@ final class ShieldController {
         return store.export(id);
     }
 
+    @GetMapping("/applications")
+    List<PolicyStore.Application> applications(@RequestHeader(value="Authorization", defaultValue="") String auth) {
+        authorize(auth);
+        return store.applications();
+    }
+
+    @PostMapping("/applications/{application}")
+    Map<String,String> createApplication(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                         @PathVariable String application) {
+        authorize(auth);
+        String token=generateToken();
+        store.registerApplication(application,HexFormat.of().formatHex(hash(token)));
+        return Map.of("token",token);
+    }
+
+    @GetMapping("/applications/{application}/services")
+    List<PolicyStore.ServiceKey> applicationServices(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                                      @PathVariable String application) {
+        store.verifyApplication(application,HexFormat.of().formatHex(credential(auth)));
+        return store.services(application);
+    }
+
+    @PostMapping("/applications/{application}/services/{name}")
+    Map<String,String> registerApplicationService(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                                   @PathVariable String application,@PathVariable String name) {
+        store.verifyApplication(application,HexFormat.of().formatHex(credential(auth)));
+        String token=generateToken();
+        store.register(application,name,HexFormat.of().formatHex(hash(token)));
+        return Map.of("token",token);
+    }
+
+    private String generateToken() {
+        byte[] bytes=new byte[32];
+        random.nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
     @GetMapping("/services")
     List<PolicyStore.ServiceKey> services(@RequestHeader(value="Authorization", defaultValue="") String auth) {
         authorize(auth);
@@ -171,9 +208,7 @@ final class ShieldController {
     @PostMapping("/services/{name}")
     Map<String,String> issue(@RequestHeader(value="Authorization", defaultValue="") String auth, @PathVariable String name) {
         authorize(auth);
-        byte[] bytes = new byte[32];
-        random.nextBytes(bytes);
-        String token = HexFormat.of().formatHex(bytes);
+        String token = generateToken();
         store.register(name, HexFormat.of().formatHex(hash(token)));
         return Map.of("token", token);
     }

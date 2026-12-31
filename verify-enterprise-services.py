@@ -1,0 +1,86 @@
+"""Exercise the running Enterprise IT services without starting an agent evaluation."""
+import argparse
+import http.cookiejar
+import importlib.util
+import json
+import os
+import ssl
+from urllib.parse import urlencode
+from urllib.request import HTTPSHandler, HTTPCookieProcessor, build_opener
+from uuid import uuid4
+
+from pathlib import Path
+spec = importlib.util.spec_from_file_location("shield_probe", Path(__file__).with_name("verify-enterprise-shield.py"))
+shared = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(shared)
+
+
+def client(username):
+    cookies = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https", "wss")))
+    opener = build_opener(HTTPCookieProcessor(cookies))
+    session = shared.login(opener, username, os.environ["ENTERPRISE_IT_TEST_PASSWORD"])
+
+    def send(method, path, expected=200, body=None, params=None, protected=True):
+        headers = {session["csrfHeader"]: session["csrfToken"], "Content-Type": "application/json"}
+        url = shared.ENTERPRISE + path + ("?" + urlencode(params) if params else "")
+        status, response_headers, data = shared.request(
+            opener, url, method=method, headers=headers, data=json.dumps(body).encode() if body is not None else None)
+        assert status == expected, f"{method} {path}: expected HTTP {expected}, got {status}"
+        incident = response_headers.get("X-Shield-Incident")
+        if protected:
+            assert incident, f"{method} {path}: Shield made no visible decision"
+        print(f"{method} {path}: HTTP {status}; Shield {'yes' if incident else 'not on this route'}", flush=True)
+        return json.loads(data) if data else None
+
+    return session, send
+
+
+def verify_application(required):
+    tokens = dict(line.strip().split("=", 1) for line in (shared.ROOT / "shield/.env").read_text().splitlines()
+                  if "=" in line and not line.lstrip().startswith("#"))
+    context = ssl.create_default_context(cafile=shared.ROOT / "shield/data/tls/localhost.pem")
+    opener = build_opener(HTTPSHandler(context=context))
+    base = shared.SHIELD + "/shield/v1/"
+    scoped = {"Authorization": "Bearer " + tokens["SHIELD_APPLICATION_TOKEN"]}
+    status, _, payload = shared.request(opener, base + "applications/enterprise-it-shield/services", headers=scoped)
+    assert status == 200
+    connected = {row["service"] for row in json.loads(payload) if row["application"] == "enterprise-it-shield" and row["connectedInstances"]}
+    assert required <= connected, f"Missing Shield registrations: {required - connected}"
+    for path in ("rules", "applications/another-application/services"):
+        status, _, _ = shared.request(opener, base + path, headers=scoped)
+        assert status == 401, f"Application key should not access {path}; got {status}"
+    print("Application-scoped service registration:", ", ".join(sorted(connected)), flush=True)
+
+
+def support():
+    verify_application({"it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    tech, send_tech = client("alpha-technician")
+    company = admin["companyId"]
+    assert company == tech["companyId"]
+    params = {"companyId": company}
+    tech_params = {**params, "employeeId": tech["employeeId"]}
+    tickets = "/api/support-tickets"
+    send_admin("GET", tickets, params=params)
+    send_tech("GET", tickets + "/assigned", params=tech_params)
+    created = send_tech("POST", tickets, 201, body={
+        "companyId": company, "reporterId": tech["employeeId"], "title": "Shield live verification " + uuid4().hex[:8],
+        "description": "Created to verify authorized assignment and repair in the local Enterprise IT stack."})
+    ticket = tickets + "/" + created["id"]
+    request = {"technicianId": tech["employeeId"]}
+    personal = send_tech("GET", tickets + "/mine", params=tech_params)
+    assert any(item["id"] == created["id"] for item in personal)
+    send_admin("PUT", ticket + "/assignment", 204, body=request, params=params)
+    assigned = send_tech("GET", tickets + "/assigned", params=tech_params)
+    assert any(item["id"] == created["id"] and item["status"] == "ASSIGNED" for item in assigned)
+    send_tech("PUT", ticket + "/repair", 204, body={**request, "note": "Verified Shield-protected repair."}, params=params)
+    rows = send_admin("GET", tickets, params=params)
+    assert any(item["id"] == created["id"] and item["status"] == "RESOLVED" for item in rows)
+    send_admin("PUT", ticket + "/assignment", 403, body=request, params=params)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("service", choices=["support"])
+    args = parser.parse_args()
+    support()

@@ -29,14 +29,15 @@ function Import-ProjectEnvironment([string]$File) {
 foreach ($directory in @($tls, (Join-Path $data 'live'), $runtime)) {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
-if (!(Test-Path -LiteralPath $environmentFile)) {
-    $names = 'SHIELD_ADMIN_TOKEN', 'SHIELD_DOCUMENT_TOKEN', 'SHIELD_TLS_PASSWORD', 'SHIELD_REDIS_PASSWORD', 'SHIELD_BROKER_PASSWORD'
-    $entries = foreach ($name in $names) {
+$names = 'SHIELD_ADMIN_TOKEN', 'SHIELD_APPLICATION_TOKEN', 'SHIELD_DOCUMENT_TOKEN', 'SHIELD_SUPPORT_TOKEN', 'SHIELD_TLS_PASSWORD', 'SHIELD_REDIS_PASSWORD', 'SHIELD_BROKER_PASSWORD'
+$existingEnv = if (Test-Path -LiteralPath $environmentFile) { [IO.File]::ReadAllText($environmentFile) } else { '' }
+$entries = foreach ($name in $names) {
+    if ($existingEnv -notmatch ('(?m)^\s*' + $name + '\s*=')) {
         $secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
         "$name=$secret"
     }
-    [IO.File]::WriteAllLines($environmentFile, [string[]]$entries)
 }
+if ($entries) { [IO.File]::WriteAllText($environmentFile, ($existingEnv.TrimEnd() + "`n" + ($entries -join "`n")).TrimStart() + "`n") }
 Import-ProjectEnvironment (Join-Path $investigator '.env')
 Import-ProjectEnvironment $environmentFile
 if ($GroqModel) {
@@ -83,7 +84,8 @@ if (!$SkipBuild) {
         Invoke-Checked npm.cmd @('run','build')
     } finally { Pop-Location }
     Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise 'infrastructure/api-gateway/pom.xml'),'-Pangular-ui','package'))
-    foreach ($module in @('infrastructure/config-server','services/document-service','services/company-employee-service')) {
+    Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise 'shield-integration/pom.xml'),'install'))
+    foreach ($module in @('infrastructure/config-server','services/document-service','services/company-employee-service','services/it-support-service')) {
         Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise "$module/pom.xml"),'package'))
     }
 }
@@ -92,14 +94,15 @@ $artifacts = @(
     (Join-Path $enterprise 'infrastructure/config-server/target/config-server-0.1.0-SNAPSHOT.jar'),
     (Join-Path $enterprise 'services/document-service/target/document-service-0.1.0-SNAPSHOT.jar'),
     (Join-Path $enterprise 'services/company-employee-service/target/company-employee-service-0.1.0-SNAPSHOT.jar'),
-    (Join-Path $enterprise 'infrastructure/api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar')
+    (Join-Path $enterprise 'infrastructure/api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar'),
+    (Join-Path $enterprise 'services/it-support-service/target/it-support-service-0.1.0-SNAPSHOT.jar')
 )
 foreach ($artifact in $artifacts) {
     if (!(Test-Path -LiteralPath $artifact -PathType Leaf)) { throw "Build required. Missing $artifact" }
 }
 $deployment = Join-Path $data 'deploy'
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
-$buildKeys = 'SHIELD_HOST_BUILD', 'SHIELD_CONFIG_BUILD', 'SHIELD_DOCUMENT_BUILD', 'SHIELD_COMPANY_BUILD', 'SHIELD_GATEWAY_BUILD'
+$buildKeys = 'SHIELD_HOST_BUILD', 'SHIELD_CONFIG_BUILD', 'SHIELD_DOCUMENT_BUILD', 'SHIELD_COMPANY_BUILD', 'SHIELD_GATEWAY_BUILD', 'SHIELD_SUPPORT_BUILD'
 for ($index = 0; $index -lt $artifacts.Count; $index++) {
     $hash = (Get-FileHash -LiteralPath $artifacts[$index]).Hash
     $deployed = Join-Path $deployment "$hash.jar"
@@ -183,4 +186,5 @@ if (!$old -or $old.CommandLine -notlike '*enterprise-shield.sqlite3*worker*') {
 Write-Output 'Enterprise IT: http://localhost:8080/'
 Write-Output 'Shield: https://localhost:8098/'
 Write-Output 'Administrator token: SHIELD_ADMIN_TOKEN in shield/.env'
-Write-Output 'Document service token: SHIELD_DOCUMENT_TOKEN in shield/.env'
+Write-Output 'Enterprise IT application token: SHIELD_APPLICATION_TOKEN in shield/.env'
+Write-Output 'Service tokens: SHIELD_DOCUMENT_TOKEN and SHIELD_SUPPORT_TOKEN in shield/.env'

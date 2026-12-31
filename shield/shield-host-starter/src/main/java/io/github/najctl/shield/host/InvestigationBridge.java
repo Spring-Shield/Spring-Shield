@@ -114,8 +114,8 @@ final class InvestigationBridge implements AutoCloseable {
         String id=record.path("incident_id").asText("");
         var scope=record.path("scope");
         if (!id.matches("[a-f0-9-]{36}") || record.path("revision").asInt()!=1
-                || !"enterprise-it-shield".equals(scope.path("application").asText())
                 || !store.hasInvestigation(id)
+                || !store.eventApplication(id).equals(scope.path("application").asText())
                 || !store.event(id).context().company().equals(scope.path("company").asText())) return null;
         return id;
     }

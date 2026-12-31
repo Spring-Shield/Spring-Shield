@@ -18,9 +18,16 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ShieldHostAutoConfiguration {
     @Bean
     PolicyStore shieldPolicyStore(JdbcTemplate jdbc, ObjectMapper mapper, TransactionTemplate tx,
-                                  @Value("${spring-shield.host.document-token:}") String documentToken) throws Exception {
+                                  @Value("${spring-shield.host.document-token:}") String documentToken,
+                                  @Value("${spring-shield.host.application-token:}") String applicationToken,
+                                  @Value("${spring-shield.host.support-token:}") String supportToken) throws Exception {
         var store = new PolicyStore(jdbc, mapper, tx);
+        if (!applicationToken.isBlank()) store.provisionEnterpriseApplication(applicationToken);
         if (!documentToken.isBlank()) store.provisionDocumentKey(documentToken);
+        if (!supportToken.isBlank()) {
+            store.provisionService("it-support-service",supportToken);
+            store.installCoverage("/shield-support-policies.json");
+        }
         return store;
     }
 
