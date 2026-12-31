@@ -85,3 +85,10 @@
 - The resolver verifies the Keycloak caller, checks the recipient in the company directory on send, and reads recipient and unread state from tenant-scoped PostgreSQL on mark-read. The existing RabbitMQ consumer is outside this HTTP filter.
 - Maven packaged with the existing `C:\Users\HP\.m2\repository` cache. The notification container, RabbitMQ, and gateway reached healthy status, and `verify-enterprise-services.py notification` listed six connected services under the Enterprise IT application.
 - The live probe exited 0. Notification creation returned 201, the recipient's inbox returned 200, and marking it read returned 204. The next inbox read showed READ for the same item. Shield returned 403 when the recipient attempted to mark it read again.
+
+## Supplier
+
+- Shield checks the signed caller, supplier and order company, supplier match, delivered state, remaining quantity and duplicate receipt reference. The existing delivery transaction still checks these business constraints when it writes.
+- Finance now validates delivered state through a private per-order Boolean lookup. The lookup uses the caller's existing signed Keycloak token. Supplier resolves the actual purchase order and validates tenant and role before returning the state. No new machine header is used.
+- The Shield, integration, config-server, Supplier and Finance builds all exited 0 using the requested Maven cache. Supplier, Finance and the gateway were healthy. The application roster showed seven connected services.
+- `verify-enterprise-services.py supplier` returned 201 for supplier creation and the shipped delivery, 200 for supplier list, order list and delivery list, and a Shield 403 for an oversized receipt. The same invoice returned 403 before delivery and 204 after a valid receipt returned 201. A subsequent protected Finance list returned 200 and confirmed invoice `11af66d9-2da6-4609-8b44-67e96fa160ef` was stored as APPROVED.

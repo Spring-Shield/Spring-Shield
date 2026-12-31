@@ -1,5 +1,6 @@
 """Exercise the running Enterprise IT services without starting an agent evaluation."""
 import argparse
+from datetime import datetime, timezone
 import http.cookiejar
 import importlib.util
 import json
@@ -172,8 +173,45 @@ def notification():
     send_employee("PUT", read, 403, params=mine)
 
 
+def supplier():
+    verify_application({"supplier-service", "notification-service", "finance-service", "software-access-service",
+                        "equipment-service", "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    employee, send_employee = client("alpha-technician")
+    accountant, send_finance = client("alpha-finance")
+    params = {"companyId": admin["companyId"]}
+    assert admin["companyId"] == employee["companyId"] == accountant["companyId"]
+    vendor = send_admin("POST", "/api/suppliers", 201, body={**params, "name": "Shield vendor " + uuid4().hex[:8],
+        "contactEmail": "local-verification@example.com"})
+    assert any(row["id"] == vendor["id"] for row in send_admin("GET", "/api/suppliers", params=params))
+    request = send_employee("POST", "/api/purchase-requests", 201, protected=False, body={**params,
+        "employeeId": employee["employeeId"], "itemName": "Shield delivery check", "quantity": 2,
+        "reason": "Verify tenant-scoped receipt and invoice enforcement"})
+    send_admin("PUT", "/api/purchase-requests/" + request["id"] + "/decision", 204, params=params, protected=False,
+        body={"reviewerId": admin["employeeId"], "outcome": "APPROVED"})
+    order = send_admin("POST", "/api/purchase-orders", 201, protected=False, body={**params,
+        "requestId": request["id"], "supplierName": vendor["name"], "agreedTotal": 10, "currency": "USD"})
+    assert any(row["id"] == order["id"] for row in send_admin("GET", "/api/suppliers/" + vendor["id"] + "/orders", params=params))
+    deliveries = "/api/supplier-deliveries"
+    payload = {**params, "supplierId": vendor["id"], "orderId": order["id"],
+        "expectedAt": datetime.now(timezone.utc).replace(microsecond=0).isoformat()}
+    send_admin("POST", deliveries, 201, body={**payload, "status": "SHIPPED"})
+    send_admin("POST", deliveries, 403, body={**payload, "status": "DELIVERED", "receivedQuantity": 3,
+        "receiptReference": "OVER-" + uuid4().hex[:8]})
+    invoices = "/api/invoices"
+    invoice = send_finance("POST", invoices, 201, body={**params, "orderId": order["id"],
+        "invoiceNumber": "SHIELD-" + uuid4().hex[:10], "amount": 10, "currency": "USD"})
+    approval = invoices + "/" + invoice["id"] + "/approval"
+    send_finance("PUT", approval, 403, params=params)
+    receipt = send_admin("POST", deliveries, 201, body={**payload, "status": "DELIVERED", "receivedQuantity": 2,
+        "receiptReference": "SHIELD-" + uuid4().hex[:8]})
+    assert receipt["status"] == "DELIVERED"
+    assert any(row["id"] == receipt["id"] for row in send_admin("GET", deliveries, params=params))
+    send_finance("PUT", approval, 204, params=params)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "equipment": equipment}
+    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "equipment": equipment}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()
