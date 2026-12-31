@@ -76,6 +76,7 @@ def wait_for_report(opener, token, incident, timeout):
             if case["status"] != previous:
                 print(f"Dashboard incident {incident}: {case['status']}", flush=True)
                 previous = case["status"]
+            require(case['status'] != 'failed', case.get('failureReason') or 'Investigation failed')
             if case.get("report"):
                 report = case["report"]
                 require(report["incident_id"] == incident and report["review"], "Reviewed report does not match the violation")

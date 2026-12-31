@@ -18,7 +18,7 @@ final class PolicyStore {
     record Event(String service, Context context, Decision result, String recordedAt) {}
     record ServiceKey(String service, String issuedAt, int connectedInstances) {}
     record Investigation(String incidentId, String status, com.fasterxml.jackson.databind.JsonNode report,
-                         String adminDecision, String adminReason, String decidedAt) {}
+                         String adminDecision, String adminReason, String decidedAt, String failureReason) {}
     private final TransactionTemplate tx;
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -39,6 +39,7 @@ final class PolicyStore {
               status varchar(16) not null, report text, admin_decision varchar(16),
               admin_reason varchar(1000), decided_at varchar(40), next_send bigint not null)
             """);
+        db.execute("alter table ss_investigation add column if not exists failure_reason varchar(150)");
         db.execute("create index if not exists ss_investigation_send on ss_investigation(status,next_send)");
         if (db.queryForObject("select count(*) from ss_policy", Long.class) == 0) {
             try (var in = getClass().getResourceAsStream("/shield-policies.json")) {
@@ -193,15 +194,22 @@ final class PolicyStore {
     }
 
     void saveReport(String id, com.fasterxml.jackson.databind.JsonNode report) {
-        db.update("update ss_investigation set report=?, status='reviewed' where incident=? and report is null",
+        db.update("update ss_investigation set report=?, status='reviewed',failure_reason=null where incident=? and report is null",
             encode(report),id);
+    }
+
+    void failInvestigation(String id,String kind) {
+        String reason="ProviderHTTPError".equals(kind)
+            ? "Groq did not complete the investigation. See the worker log for the provider response."
+            : "The worker could not complete the investigation. See the worker log for this incident.";
+        db.update("update ss_investigation set status='failed',failure_reason=? where incident=? and report is null",reason,id);
     }
 
     Investigation investigation(String id) {
         return db.query("select * from ss_investigation where incident=?",(rs,i)->{
             String report=rs.getString("report");
             return new Investigation(id,rs.getString("status"),report==null?null:read(report,com.fasterxml.jackson.databind.JsonNode.class),
-                rs.getString("admin_decision"),rs.getString("admin_reason"),rs.getString("decided_at"));
+                rs.getString("admin_decision"),rs.getString("admin_reason"),rs.getString("decided_at"),rs.getString("failure_reason"));
         },id).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"No investigation for this decision"));
     }
 

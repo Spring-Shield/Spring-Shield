@@ -134,6 +134,8 @@
 <button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('rejected')">Reject report</button>
 <p>A report decision does not publish a rule.</p>
 }
+} @else if(item.failureReason) {
+<p role="status">{{item.failureReason}}</p>
 } @else {
 <p>{{item.status==='pending'?'Waiting for RabbitMQ delivery.':'Waiting for Investigator and Reviewer.'}}</p>
 }

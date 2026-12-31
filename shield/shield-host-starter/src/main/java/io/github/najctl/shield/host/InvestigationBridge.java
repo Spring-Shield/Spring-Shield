@@ -73,15 +73,24 @@ final class InvestigationBridge implements AutoCloseable {
                 long tag = delivery.getEnvelope().getDeliveryTag();
                 try {
                     var envelope = json.readTree(delivery.getBody());
+                    if ("investigation_failed".equals(envelope.path("type").asText())) {
+                        String id = caseId(envelope);
+                        if (id == null || !envelope.path("kind").isTextual()) {
+                            channel.basicReject(tag,false);
+                            continue;
+                        }
+                        store.failInvestigation(id,envelope.path("kind").textValue());
+                        channel.basicAck(tag,false);
+                        LOG.info("Recorded investigation failure {}", id);
+                        continue;
+                    }
                     var report = envelope.path("report");
-                    String id = report.path("incident_id").asText("");
+                    String id = caseId(report);
                     if (!"admin_review".equals(envelope.path("type").asText()) || !report.isObject()
-                            || !id.matches("[a-f0-9-]{36}") || !store.hasInvestigation(id)
+                            || id == null
                             || !envelope.path("investigation_id").isTextual()
                             || !envelope.path("investigation_id").equals(report.path("investigation_id"))
-                            || report.path("revision").asInt() != 1 || !report.path("review").isObject()
-                            || !"enterprise-it-shield".equals(report.path("scope").path("application").asText())
-                            || !store.event(id).context().company().equals(report.path("scope").path("company").asText())) {
+                            || !report.path("review").isObject()) {
                         LOG.warn("Unrecognized report on the dedicated Shield report queue");
                         channel.basicReject(tag, false);
                         continue;
@@ -99,6 +108,16 @@ final class InvestigationBridge implements AutoCloseable {
             }
             return null;
         });
+    }
+
+    private String caseId(com.fasterxml.jackson.databind.JsonNode record) {
+        String id=record.path("incident_id").asText("");
+        var scope=record.path("scope");
+        if (!id.matches("[a-f0-9-]{36}") || record.path("revision").asInt()!=1
+                || !"enterprise-it-shield".equals(scope.path("application").asText())
+                || !store.hasInvestigation(id)
+                || !store.event(id).context().company().equals(scope.path("company").asText())) return null;
+        return id;
     }
 
     @Override

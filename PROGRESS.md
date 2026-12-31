@@ -36,6 +36,12 @@
 - Rotated the local TLS keystore password after the initial Java trust-store startup logged it. The certificate and application credentials were preserved.
 - No 13-case evaluation was started.
 
+## Groq retry recovery
+
+- RabbitMQ delivered the first retry at 18:09:53 UTC. Groq returned another HTTP 429 with Retry-After 864 seconds. During a manual broker check I accidentally released this newer attempt before its own deadline. Groq returned 429 again at 18:10:27 UTC. The original incident stayed intact and attempt 3 was deferred until approximately 18:24:51 UTC.
+- Added an absolute UTC deadline to retry headers. The worker enforces it even when an operator moves an alert early. A real RabbitMQ private-queue probe confirmed the message returned at or after its deadline with its attempt unchanged. The targeted Python suite passed 26 tests.
+- Set up the next worker attempt with Groq `openai/gpt-oss-120b` and the same case database. No additional Enterprise IT violation was created for this retry.
+
 ## Next Enterprise IT coverage
 
 - Enterprise IT commit `406b7d0` contains document enforcement and employee account enrollment. Existing local changes in that checkout are separate.

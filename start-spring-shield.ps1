@@ -2,7 +2,9 @@
 param(
     [string]$MavenRepository = (Join-Path $env:USERPROFILE '.m2/repository'),
     [switch]$SkipBuild,
-    [switch]$LocalSampleData
+    [switch]$LocalSampleData,
+    [switch]$RestartWorker,
+    [string]$GroqModel
 )
 $ErrorActionPreference = 'Stop'
 $enterprise = Join-Path $PSScriptRoot 'enterprise-it-platform'
@@ -37,6 +39,10 @@ if (!(Test-Path -LiteralPath $environmentFile)) {
 }
 Import-ProjectEnvironment (Join-Path $investigator '.env')
 Import-ProjectEnvironment $environmentFile
+if ($GroqModel) {
+    $env:INVESTIGATOR_MODEL = $GroqModel
+    $env:SHIELD_REVIEWER_MODEL = $GroqModel
+}
 if (!$env:GROQ_API_KEY) { throw 'GROQ_API_KEY is missing from agents/investigator/.env.' }
 $keytool = (Get-Command keytool.exe -ErrorAction SilentlyContinue).Source
 if (!$keytool) {
@@ -115,14 +121,31 @@ $old = if (Test-Path -LiteralPath $pidPath) {
     $savedId = Get-Content -LiteralPath $pidPath -TotalCount 1
     Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$savedId)" -ErrorAction SilentlyContinue
 }
+if ($RestartWorker -and $old -and $old.CommandLine -like '*enterprise-shield.sqlite3*worker*') {
+    $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($old.ProcessId)" |
+        Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -like '*enterprise-shield.sqlite3*worker*' }
+    foreach ($child in $children) { Stop-Process -Id $child.ProcessId -ErrorAction SilentlyContinue }
+    Stop-Process -Id $old.ProcessId -ErrorAction SilentlyContinue
+    $old = $null
+}
 if (!$old -or $old.CommandLine -notlike '*enterprise-shield.sqlite3*worker*') {
+    $logStem = Join-Path $runtime ('enterprise-shield-worker-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
     $process = Start-Process -FilePath $python -ArgumentList '-B agent.py --database runtime/enterprise-shield.sqlite3 --provider groq worker' `
         -WorkingDirectory $investigator -WindowStyle Hidden -PassThru `
-        -RedirectStandardOutput (Join-Path $runtime 'enterprise-shield-worker.out.log') `
-        -RedirectStandardError (Join-Path $runtime 'enterprise-shield-worker.err.log')
+        -RedirectStandardOutput "$logStem.out.log" `
+        -RedirectStandardError "$logStem.err.log"
     Set-Content -LiteralPath $pidPath -Value $process.Id
-    Start-Sleep -Seconds 2
-    if ($process.HasExited) { throw 'The agent worker exited. Check agents/investigator/runtime/enterprise-shield-worker.err.log.' }
+    $connected = $false
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        if ($process.HasExited) { throw "The agent worker exited. Check $logStem.err.log." }
+        if (Select-String -LiteralPath "$logStem.err.log" -SimpleMatch 'worker_connected' -Quiet -ErrorAction SilentlyContinue) {
+            $connected = $true
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (!$connected) { throw "The agent worker did not confirm RabbitMQ readiness. Check $logStem.err.log." }
+    Write-Output "Investigator worker connected. Logs: $logStem.err.log"
 }
 Write-Output 'Enterprise IT: http://localhost:8080/'
 Write-Output 'Shield: https://localhost:8098/'

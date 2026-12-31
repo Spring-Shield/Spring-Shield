@@ -13,7 +13,7 @@ Use `-SkipBuild` to start from artifacts already built by the launcher. The laun
 - Enterprise IT: <http://localhost:8080/>. Sign in through Keycloak with a user in the running realm. An existing realm can keep older account names when sample fixture files change.
 - Shield: <https://localhost:8098/>. Use `SHIELD_ADMIN_TOKEN` from the ignored `shield/.env`. The local HTTPS certificate is `shield/data/tls/localhost.pem`. For local browser trust, trust this certificate through your OS or browser certificate settings. It is self-signed for this PC.
 - Document service credential: `SHIELD_DOCUMENT_TOKEN` in the same ignored file. The launcher configures it in the service. Keep it server-side. The **Service keys** tab shows the number of connected instances and opens the service’s rules.
-- Groq agent runtime: `agents/investigator/runtime/enterprise-shield-worker.err.log` and `enterprise-shield-worker.out.log`.
+- Groq agent runtime: the timestamped `enterprise-shield-worker-*.err.log` and `*.out.log` files in `agents/investigator/runtime/`. Pass `-RestartWorker` to reload the worker, optionally with `-GroqModel openai/gpt-oss-120b`. The worker uses the existing case database and durable RabbitMQ queues.
 
 ## Walk through the document workflow
 

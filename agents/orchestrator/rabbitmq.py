@@ -16,6 +16,7 @@ QUEUE = "shield.investigator.v2"
 FAILED_QUEUE = QUEUE + ".failed"
 RETRY_QUEUE = QUEUE + ".retry"
 RETRY_MS = 15000
+RETRY_NOT_BEFORE = "x-shield-retry-not-before-ms"
 MAX_RETRIES = 5
 DEFAULT_CASE_TIMEOUT_S = 300
 DEFAULT_BROKER = "amqp://investigator:local-demo@127.0.0.1:5673/%2F"
@@ -127,7 +128,6 @@ def dead_letter(channel, pika, tag, body, queues, headers, *, correlation_id, st
     try:
         # Publisher confirmation happens before the original delivery is acknowledged.
         send(channel, pika, failed_queue, body, headers=dlq_headers, correlation_id=correlation_id)
-        channel.basic_ack(tag)
     except Exception as dlq_error:
         log_event(
             "dlq_publish_failed",
@@ -139,6 +139,17 @@ def dead_letter(channel, pika, tag, body, queues, headers, *, correlation_id, st
         )
         channel.basic_nack(tag, requeue=False)
         return
+    if queues is None and stage == "investigate_and_review":
+        # The dedicated dashboard queue receives an explicit failure, never a fabricated review.
+        message = parse_message(body)
+        failure = {"type": "investigation_failed", "incident_id": message["incident_id"],
+                   "scope": message["scope"], "revision": message["revision"], "kind": error_type}
+        try:
+            send(channel, pika, ADMIN_QUEUE, json.dumps(failure).encode(), correlation_id=correlation_id)
+        except Exception as notice_error:
+            log_event("failure_notice_unavailable", level="ERROR", correlation_id=correlation_id,
+                      error_type=type(notice_error).__name__)
+    channel.basic_ack(tag)
     log_event(
         "message_dead_lettered",
         correlation_id=correlation_id,
@@ -157,6 +168,18 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
     correlation_id = resolve_correlation_id(properties, None)
     started = time.monotonic()
     stage = "validate"
+    ready_at = headers.get(RETRY_NOT_BEFORE)
+    now_ms = time.time_ns() // 1_000_000
+    if isinstance(ready_at, int) and not isinstance(ready_at, bool) and ready_at > now_ms:
+        # Broker expiry can be delayed, and operators can move messages between queues.
+        # Always enforce the persisted provider deadline before running the graph.
+        send(channel, pika, (queues.retry if queues else RETRY_QUEUE) + ".rate-limit", body,
+             headers=headers, correlation_id=correlation_id, expiration=str(ready_at - now_ms))
+        channel.basic_ack(tag)
+        log_event("delivery_deferred_until_retry_deadline", correlation_id=correlation_id,
+                  attempt=attempt, retry_delay_ms=ready_at - now_ms)
+        return None
+    headers.pop(RETRY_NOT_BEFORE, None)
     log_event(
         "delivery_received",
         correlation_id=correlation_id,
@@ -208,7 +231,9 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
             options = {}
             if delay is not None:
                 target += ".rate-limit"
-                options["expiration"] = str(max(1, delay))
+                delay = max(1, delay)
+                options["expiration"] = str(delay)
+                retry_headers[RETRY_NOT_BEFORE] = time.time_ns() // 1_000_000 + delay
             try:
                 # Publisher confirmation happens before the original delivery is acknowledged.
                 send(
@@ -270,6 +295,7 @@ def worker(url, store, chat, reviewer, once, idle_timeout=120, case_timeout_s=No
     if case_timeout_s is None:
         case_timeout_s = float(os.environ.get("SHIELD_CASE_TIMEOUT_S", DEFAULT_CASE_TIMEOUT_S))
     with broker(url) as (channel, pika):
+        log_event("worker_connected", correlation_id=resolve_correlation_id(None, None), queue=QUEUE)
         idle_deadline = time.monotonic() + idle_timeout
         while True:
             received, report = receive_one(

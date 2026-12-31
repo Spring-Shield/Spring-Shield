@@ -13,7 +13,7 @@ interface DraftResponse {draft:Draft|null;missing:string[]}
 interface Revision {rule:Policy; reason:string; changedAt:string}
 interface Service {service:string; issuedAt:string; connectedInstances:number}
 interface Investigation {
-  status:string; adminDecision:string|null; adminReason:string|null;
+  status:string; adminDecision:string|null; adminReason:string|null; failureReason:string|null;
   report:null|{finding:string; recommendation:string; review:{decision:string; reason:string}; corrections:number};
 }
 interface Result {incidentId:string; decision:string; evaluations:{rule_id:string;version:number;reason:string;result:string}[]}
