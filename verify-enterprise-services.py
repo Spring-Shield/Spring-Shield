@@ -101,8 +101,32 @@ def equipment():
     send_admin("DELETE", asset + "/assignment", 403, params=params)
 
 
+def software():
+    verify_application({"software-access-service", "equipment-service", "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    employee, send_employee = client("alpha-technician")
+    params = {"companyId": admin["companyId"]}
+    assert admin["companyId"] == employee["companyId"]
+    mine = {**params, "employeeId": employee["employeeId"]}
+    root = "/api/software-requests"
+    send_admin("GET", root, params=params)
+    created = send_employee("POST", root, 201, body={**mine, "softwareName": "Shield check " + uuid4().hex[:8],
+        "reason": "Verify the local Enterprise IT approval and revocation workflow."})
+    request = root + "/" + created["id"]
+    assert any(item["id"] == created["id"] for item in send_employee("GET", root + "/mine", params=mine))
+    reviewer = {"reviewerId": admin["employeeId"], "outcome": "APPROVED"}
+    actor = {"actorId": admin["employeeId"]}
+    send_admin("PUT", request + "/access", 403, body={**actor, "status": "GRANTED"}, params=params)
+    send_admin("PUT", request + "/decision", 204, body=reviewer, params=params)
+    send_admin("PUT", request + "/access", 204, body={**actor, "status": "GRANTED"}, params=params)
+    send_admin("PUT", request + "/access", 204, body={**actor, "status": "REVOKED"}, params=params)
+    rows = send_employee("GET", root + "/mine", params=mine)
+    assert any(item["id"] == created["id"] and item["status"] == "APPROVED"
+               and item["accessStatus"] == "REVOKED" for item in rows)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "equipment": equipment}
+    probes = {"support": support, "software": software, "equipment": equipment}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()

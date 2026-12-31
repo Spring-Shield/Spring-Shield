@@ -66,3 +66,9 @@
 - Ran `mvn -Dmaven.repo.local=C:\Users\HP\.m2\repository -B -ntp -Dmaven.jar.forceCreation=true -f shield/pom.xml -pl shield-server -am install`. Build succeeded. The Shield reactor had 11 passing tests and 2 skips. The shared integration module, config server and Equipment service also built successfully.
 - Launched `./start-spring-shield.ps1 -SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b`. The gateway, Shield and Equipment were healthy. The application registry listed three connected services: document-service, equipment-service and it-support-service.
 - The live `verify-enterprise-services.py equipment` check exited 0. Shield evaluated company list 200, create 201, assign 204, personal list 200, return 204, and history 200. History showed ASSIGNED and RETURNED for the same employee. A second return was blocked with HTTP 403 and a Shield incident header.
+
+## Software Access
+
+- Shield resolved the signed caller, tenant, request owner, reviewer, status and access state using Keycloak, the employee directory and PostgreSQL. The standard client configuration now uses the existing Shield Redis instance.
+- The Shield, integration, config-server and Software Access modules packaged with the existing Maven cache. The first Docker startup timed out while Software Access and Equipment were starting. Both subsequently returned HTTP 200 on their health checks. The same launcher run with `-SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b` brought the gateway up and reported the Investigator worker connected.
+- `verify-enterprise-services.py software` exited 0. The application registry listed Software Access, Equipment, IT Support and Documents. The company list and personal list returned 200, request creation returned 201, and Shield blocked a grant before approval with 403. The subsequent approval, grant and revocation each returned 204. The final person-scoped read showed APPROVED and REVOKED.

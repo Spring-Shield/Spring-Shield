@@ -27,6 +27,7 @@ public class ShieldHostAutoConfiguration {
         if (!documentToken.isBlank()) store.provisionDocumentKey(documentToken);
         provisionService(store, environment, "support", "it-support-service");
         provisionService(store, environment, "equipment", "equipment-service");
+        provisionService(store, environment, "software", "software-access-service");
         return store;
     }
 
