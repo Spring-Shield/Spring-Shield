@@ -62,6 +62,9 @@ def broker(url, queues=None):
                 "x-message-ttl": RETRY_MS, "x-dead-letter-exchange": "",
                 "x-dead-letter-routing-key": names.main,
             })
+            channel.queue_declare(names.retry + ".rate-limit", **options, arguments={
+                "x-dead-letter-exchange": "", "x-dead-letter-routing-key": names.main,
+            })
             channel.confirm_delivery()
             yield channel, pika
         finally:
@@ -74,7 +77,7 @@ def is_retryable_error(error):
     if isinstance(error, ModelError):
         return error.retryable
     return isinstance(error, (MissingRecord, sqlite3.OperationalError, OSError))
-def send(channel, pika, target, body, headers=None, correlation_id=None, message_id=None):
+def send(channel, pika, target, body, headers=None, correlation_id=None, message_id=None, expiration=None):
     channel.basic_publish(
         exchange="",
         routing_key=target,
@@ -86,6 +89,7 @@ def send(channel, pika, target, body, headers=None, correlation_id=None, message
             headers=headers,
             correlation_id=correlation_id,
             message_id=message_id or uuid4().hex,
+            expiration=expiration,
         ),
     )
 def publish(url, messages):
@@ -199,14 +203,21 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
                 "x-correlation-id": correlation_id,
                 "x-last-error": str(error)[:300],
             }
+            target = queues.retry if queues else RETRY_QUEUE
+            delay = getattr(error, "retry_delay_ms", None)
+            options = {}
+            if delay is not None:
+                target += ".rate-limit"
+                options["expiration"] = str(max(1, delay))
             try:
                 # Publisher confirmation happens before the original delivery is acknowledged.
                 send(
                     channel, pika,
-                    queues.retry if queues else RETRY_QUEUE,
+                    target,
                     body,
                     headers=retry_headers,
                     correlation_id=correlation_id,
+                    **options,
                 )
             except Exception as publish_error:
                 log_event(
@@ -228,6 +239,7 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
                 attempt=attempt + 1,
                 error_type=type(error).__name__,
                 error_reason=str(error),
+                retry_delay_ms=RETRY_MS if delay is None else delay,
             )
             return None
         dead_letter(

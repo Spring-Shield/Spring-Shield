@@ -1,0 +1,44 @@
+# Spring Shield progress
+
+## Plan
+
+1. Reuse the running Enterprise IT and agent infrastructure. Verify both logins and preserve the existing Enterprise IT worktree changes.
+2. Wire the Shield client into the document service first. Resolve identity from a verified login and document scope from PostgreSQL. Verify registration and live versioned Redis enforcement.
+3. Persist a violation before publishing it to RabbitMQ. Reuse the existing Investigator and Reviewer, respect Groq Retry-After, and show the report and human decision in the dashboard.
+4. Apply verified protection to the remaining services, finish employee account provisioning, and provide a Windows startup command and browser walkthrough.
+
+## Checkpoint
+
+- Read HANDOFF.md, the current Shield and agent guides, and inspected the repository and Enterprise IT service structure. The Enterprise IT checkout has existing changes to employee, gateway and frontend files. Preserve those changes.
+- Docker verification found the Enterprise IT stack running with 25 containers and the Investigator broker plus Redis running.
+- The previous run verified Redis and RabbitMQ against the Shield test service and one RabbitMQ/Groq fixture. A real Enterprise IT violation and dashboard report remain unverified.
+- The 13-case evaluation is paused by request. The LLM Judge stays outside this work.
+
+## Implementation checkpoint
+
+- Added document request context resolution from validated Keycloak claims, an active employee lookup and a tenant-scoped PostgreSQL document lookup. Added bounded upload replay so the controller still receives its validated request.
+- Added transactionally stored case jobs, RabbitMQ publishing with confirmations, correlated report persistence, and dashboard controls for a human decision. Added per-message Groq Retry-After delivery delays.
+- Added the local launcher with HTTPS, an isolated case broker, Redis, project credentials, and builds for the projects. The first corrected startup completed with all configured services healthy.
+- Verified real HTTP 200 on the Shield dashboard/API using the generated token and on Enterprise IT /session using the existing Alpha auditor. This PC's persisted Keycloak realm has the earlier Alpha accounts even though the current fixture files name Novalume accounts.
+- The first download verification returned HTTP 401 from the document service. The gateway was stripping credentials before the service saw them. Built a dedicated verified-token filter and am redeploying it now.
+- Added Keycloak provisioning from the company admin's employee creation form and compiled the service and frontend. Creating a new account and logging in with it are still unverified.
+- Still to verify: the Reviewer report and administrator report decision in the dashboard; the end-to-end checks for the other services.
+
+## Live results on the PC
+
+- `./start-spring-shield.ps1 -SkipBuild -LocalSampleData` started the integrated stack from immutable artifacts. The project Docker services reached healthy status.
+- Chrome signed in to both applications. The Enterprise IT employee form returned `POST /api/employees HTTP 201`; Chrome then signed in as that new employee and `/session` returned HTTP 200 with the Finance role.
+- The document download returned HTTP 200 with `X-Shield-Incident`. Shield showed a connected `document-service` instance with `request_count=int`.
+- The live Groq draft returned `request_count > 12`, `windowSeconds=1`, `countWhen=true`. Shield approved `CEL-1435d75a-8664-4ab5-9f9b-ceee6b02e276` version 1. Real download results were twelve HTTP 200 responses and one HTTP 403.
+- Incident `04548f7d-f421-4643-9e6e-98559159cf91` was published through RabbitMQ. The worker stored the exact rule versions and case and started the Investigator. Groq returned HTTP 429 with Retry-After 864 seconds at 17:54:14 UTC. The pending retry was scheduled for roughly 18:08:38 UTC. The dashboard API reported `submitted`. Continue waiting on this one incident with `verify-enterprise-shield.py --incident 04548f7d-f421-4643-9e6e-98559159cf91`. Do not create another violation to recover the report.
+- Version 2 raised the same rule to 13. The document container start time remained `2026-12-31T17:50:47.904319046Z`. All 13 downloads returned HTTP 200. A dedicated Redis monitor proved those 13 counter increments spanned 327 ms despite slower HTTP response completion. The stored block retains rule version 1.
+- Found that Maven reused a packaged document JAR after only a dependency changed. The launcher now forces JAR creation and validates content-addressed deployment copies. This prevents an older Shield client from being silently reused.
+- Rotated the local TLS keystore password after the initial Java trust-store startup logged it. The certificate and application credentials were preserved.
+- No 13-case evaluation was started.
+
+## Next Enterprise IT coverage
+
+- Enterprise IT commit `406b7d0` contains document enforcement and employee account enrollment. Existing local changes in that checkout are separate.
+- Next candidate is `it-support-service`. The current catalogue covers assignment and repair, but not ticket creation, the company queue, or the personal and assigned queues. Those routes need approved baseline rules before enabling a fail-closed filter across the service.
+- Assignment needs the caller's validated company and active employee state, the ticket's current status from its tenant-scoped PostgreSQL row, and technician eligibility from the company directory. Repair also needs the assigned technician from the same database row and a check that the payload technician matches the caller. The existing service locks and revalidates the ticket before writing, so Shield's read must not replace that final check.
+- For services with internal HTTP callers or asynchronous message consumers, inventory those callers and preserve their authorization paths before enabling a blanket request filter.

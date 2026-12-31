@@ -1,5 +1,8 @@
 """Hosted model clients for the Investigator's existing tool loop."""
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
+import math
 import os
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -111,14 +114,30 @@ def rejection_reason(error):
 
 
 RETRYABLE_HTTP_STATUSES = frozenset({408, 409, 425, 429})
+def retry_after_ms(value):
+    if not value:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdecimal() and len(value) <= 12:
+        return int(value) * 1000
+    try:
+        deadline = parsedate_to_datetime(value)
+        if deadline.tzinfo is None:
+            deadline = deadline.replace(tzinfo=timezone.utc)
+        return max(0, math.ceil((deadline - datetime.now(timezone.utc)).total_seconds() * 1000))
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
 class ProviderHTTPError(ModelError):
-    def __init__(self, provider, status, detail=""):
+    def __init__(self, provider, status, detail="", *, retry_delay_ms=None):
         retryable = status in RETRYABLE_HTTP_STATUSES or status >= 500
         super().__init__(
             f"{provider} returned HTTP {status}." + (f" {detail}" if detail else ""),
             retryable=retryable,
         )
         self.status = status
+        self.retry_delay_ms = retry_delay_ms
 
 
 class GroqFirstChat:
@@ -230,6 +249,9 @@ class HostedChat:
                              else "review" if "decision" in fields else "judge" if "correct_decision" in fields
                              else "report")
                     raise ProviderHTTPError(self.provider, 400, f"During {stage}. {rejection_reason(error)}.") from error
+                if self.provider == "groq" and error.code == 429:
+                    delay = retry_after_ms(error.headers.get("Retry-After") if error.headers else None)
+                    raise ProviderHTTPError(self.provider, 429, retry_delay_ms=delay) from error
                 if error.code in (401, 403, 429) and index + 1 < len(self.keys):
                     continue
                 raise ProviderHTTPError(self.provider, error.code) from error

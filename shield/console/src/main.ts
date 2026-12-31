@@ -11,7 +11,11 @@ interface Policy {
 interface Draft {id:string;rule:Policy;reason:string;createdAt:string}
 interface DraftResponse {draft:Draft|null;missing:string[]}
 interface Revision {rule:Policy; reason:string; changedAt:string}
-interface Service {service:string; issuedAt:string}
+interface Service {service:string; issuedAt:string; connectedInstances:number}
+interface Investigation {
+  status:string; adminDecision:string|null; adminReason:string|null;
+  report:null|{finding:string; recommendation:string; review:{decision:string; reason:string}; corrections:number};
+}
 interface Result {incidentId:string; decision:string; evaluations:{rule_id:string;version:number;reason:string;result:string}[]}
 interface Entry {service:string; recordedAt:string; context:{action:string; actor:string; company:string; facts:unknown}; result:Result}
 
@@ -158,6 +162,13 @@ class App {
     await this.showDraft(await this.api<DraftResponse>('drafts/groq','POST',{
       service:this.destination,action:this.action,intent:this.intent}));
   })}
+  reviseWithGroq(rule:Policy){this.run(async()=>{
+    const result=await this.api<DraftResponse>('rules/'+encodeURIComponent(rule.id)+'/drafts/groq','POST',{
+      version:rule.version,intent:this.reason.trim()});
+    if(result.missing.length)throw Error('Missing capabilities or details: '+result.missing.join(', '));
+    this.draft=undefined;this.tab=4;this.destination=rule.service;this.action=rule.action;
+    await this.inventory();await this.showDraft(result);
+  })}
   handle(d:Draft,approve:boolean){
     if(!confirm(approve?'Publish '+d.rule.action+' v'+(d.rule.version+1)+' to '+d.rule.service+'?':'Discard this draft? This cannot be undone.'))return;
     this.run(async()=>{
@@ -232,6 +243,21 @@ class App {
   revoke(name:string){if(confirm('Revoke '+name+'? Requests will stop until a new key is configured.'))this.run(async()=>{
     await this.api('services/'+name,'DELETE');this.key='';this.services=await this.api('services');
   })}
+  investigation?:Investigation;
+  investigationId='';
+  investigationReason='';
+  viewInvestigation(entry:Entry){this.run(async()=>{
+    this.investigationId=entry.result.incidentId;
+    this.investigation=undefined;
+    this.investigationReason='';
+    this.investigation=await this.api('events/'+this.investigationId+'/investigation');
+  })}
+  decideReport(decision:'approved'|'rejected'){this.run(async()=>{
+    this.investigation=await this.api('events/'+this.investigationId+'/investigation/decision','POST',{
+      decision,reason:this.investigationReason.trim()});
+    this.notice='Report decision recorded.';
+  })}
+  openService(service:string){this.service=service;this.search='';this.status='';this.load(0)}
   download(entry:Entry){this.run(async()=>{
     const data=await this.api('events/'+entry.result.incidentId+'/messages');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));

@@ -91,7 +91,10 @@
 }
 <div class="logic preview"><strong>Condition preview</strong><p>{{editedCondition}}</p></div>
 <label><input type="checkbox" [(ngModel)]="d.enabled"> Active</label>
-<label>Reason for change<input [(ngModel)]="reason"></label>
+<label>Describe the change<input [(ngModel)]="reason"></label>
+@if(d.version && d.check.operator==='cel'){
+<button [disabled]="busy||!reason.trim()" (click)="reviseWithGroq(d)">Preview revision with Groq</button>
+}
 @if(error){<p role="alert">{{error}}</p>}
 <button class="primary" [disabled]="busy||!reason.trim()" (click)="save(d)">{{d.check.operator==='cel'?'Save draft':'Publish version '+(d.version+1)}}</button>
 @if(history.length){<h3>Version history</h3>}
@@ -111,6 +114,31 @@
 <p>Host decisions and reported local blocks, newest first. Expand a decision to see the facts and rule versions.</p>
 <article class="panel">@for(e of events;track e.result.incidentId){
 <details><summary><span class="badge" [class.bad]="e.result.decision==='block'">{{e.result.decision}}</span> &nbsp; {{e.context.action}} Â· {{e.context.company}} Â· {{e.recordedAt|date:'medium'}}</summary>
+@if(e.result.decision==='block'){
+<button [disabled]="busy" (click)="viewInvestigation(e)">View or refresh investigation</button>
+}
+@if(investigationId===e.result.incidentId && investigation; as item){
+<section aria-label="Investigation report">
+<h3>Investigation</h3>
+@if(item.report; as report){
+<h4>Investigator finding</h4><p>{{report.finding}}</p>
+<h4>Recommendation</h4><p>{{report.recommendation}}</p>
+<h4>Independent review</h4><p>{{report.review.decision}} · {{report.review.reason}}</p>
+<p>Investigator corrections: {{report.corrections}}</p>
+<details><summary>Full investigation history</summary><pre>{{report|json}}</pre></details>
+@if(item.adminDecision){
+<p>Admin decision: {{item.adminDecision}} · {{item.adminReason}}</p>
+} @else {
+<label>Decision reason <input [(ngModel)]="investigationReason" maxlength="1000"></label>
+<button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('approved')">Approve report</button>
+<button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('rejected')">Reject report</button>
+<p>A report decision does not publish a rule.</p>
+}
+} @else {
+<p>{{item.status==='pending'?'Waiting for RabbitMQ delivery.':'Waiting for Investigator and Reviewer.'}}</p>
+}
+</section>
+}
 <button (click)="download(e)">Export for Investigator</button><pre>{{e|json}}</pre></details>
 } @empty {<p>No decisions on this page. Local services report blocked requests by default.</p>}
 <button [disabled]="!offset" (click)="load(2,offset-50)">Previous</button> <button [disabled]="events.length!==50" (click)="load(2,offset+50)">Next</button></article>}
@@ -119,7 +147,7 @@
 <article class="panel"><div class="filters"><input list="names" placeholder="Service name" aria-label="Service name" [(ngModel)]="name">
 <button class="primary" [disabled]="!name||busy" (click)="issue()">Issue key</button></div>
 @if(key){<p>Copy now. You cannot view this key again.</p><pre>{{key}}</pre><button (click)="copyKey()">{{copied?'Copied':'Copy key'}}</button> <button (click)="key=''">Hide key</button>}
-@for(s of services;track s.service){<div class="row"><span>{{s.service}}<code>Issued {{s.issuedAt|date:'medium'}}</code></span><button (click)="revoke(s.service)">Revoke</button></div>} @empty {<p>No keys issued yet. Select a service above to connect it.</p>}
+@for(s of services;track s.service){<div class="row"><span><button (click)="openService(s.service)">{{s.service}}</button><code>{{s.connectedInstances}} connected · Issued {{s.issuedAt|date:'medium'}}</code></span><button (click)="revoke(s.service)">Revoke</button></div>} @empty {<p>No keys issued yet. Select a service above to connect it.</p>}
 </article>}
 @if(tab===4){
 <div class="builder">

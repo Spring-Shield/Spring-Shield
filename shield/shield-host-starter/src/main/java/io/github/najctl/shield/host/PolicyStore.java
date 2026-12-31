@@ -16,7 +16,9 @@ import static io.github.najctl.shield.engine.PolicyEngine.*;
 final class PolicyStore {
     record Revision(Rule rule, String reason, String changedAt) {}
     record Event(String service, Context context, Decision result, String recordedAt) {}
-    record ServiceKey(String service, String issuedAt) {}
+    record ServiceKey(String service, String issuedAt, int connectedInstances) {}
+    record Investigation(String incidentId, String status, com.fasterxml.jackson.databind.JsonNode report,
+                         String adminDecision, String adminReason, String decidedAt) {}
     private final TransactionTemplate tx;
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -31,6 +33,13 @@ final class PolicyStore {
         db.execute("create table if not exists ss_service (service varchar(120) primary key, digest varchar(64) not null unique, issued varchar(40) not null)");
         db.execute("create table if not exists ss_event (id varchar(36) primary key, created bigint not null, payload text not null)");
         db.execute("create index if not exists ss_created on ss_event(created)");
+        db.execute("""
+            create table if not exists ss_investigation (
+              incident varchar(36) primary key references ss_event(id),
+              status varchar(16) not null, report text, admin_decision varchar(16),
+              admin_reason varchar(1000), decided_at varchar(40), next_send bigint not null)
+            """);
+        db.execute("create index if not exists ss_investigation_send on ss_investigation(status,next_send)");
         if (db.queryForObject("select count(*) from ss_policy", Long.class) == 0) {
             try (var in = getClass().getResourceAsStream("/shield-policies.json")) {
                 var seed = json.readValue(in, Rule[].class);
@@ -125,6 +134,10 @@ final class PolicyStore {
     }
 
     void observe(String service, io.github.najctl.shield.engine.Distribution.Observation observation) {
+        observe(service, observation, false);
+    }
+
+    void observe(String service, io.github.najctl.shield.engine.Distribution.Observation observation, boolean investigate) {
         Context c=observation.context();
         validateContext(service,c);
         Decision d=observation.result();
@@ -150,14 +163,66 @@ final class PolicyStore {
                  (r.action().startsWith("*.") && c.action().endsWith(r.action().substring(1)))), "Rule outside service scope");
         }
         require(decisive,"No blocking evaluation");
-        db.update("insert into ss_event(id,created,payload) values (?,?,?)",d.incidentId(),System.currentTimeMillis(),
-            encode(new Event(service,c,d,Instant.now().toString())));
+        tx.executeWithoutResult(status -> {
+            long now = System.currentTimeMillis();
+            db.update("insert into ss_event(id,created,payload) values (?,?,?)",d.incidentId(),now,
+                encode(new Event(service,c,d,Instant.now().toString())));
+            if (investigate) {
+                db.update("insert into ss_investigation(incident,status,next_send) values(?,?,?)",
+                    d.incidentId(),"pending",now);
+            }
+        });
+    }
+
+    List<String> pendingInvestigations() {
+        return db.queryForList("select incident from ss_investigation where status='pending' and next_send<=? order by next_send limit 10",
+            String.class,System.currentTimeMillis());
+    }
+
+    void deferInvestigation(String id) {
+        db.update("update ss_investigation set next_send=? where incident=? and status='pending'",
+            System.currentTimeMillis()+30_000,id);
+    }
+
+    void submittedInvestigation(String id) {
+        db.update("update ss_investigation set status='submitted' where incident=? and status='pending'",id);
+    }
+
+    boolean hasInvestigation(String id) {
+        return db.queryForObject("select count(*) from ss_investigation where incident=?",Long.class,id)>0;
+    }
+
+    void saveReport(String id, com.fasterxml.jackson.databind.JsonNode report) {
+        db.update("update ss_investigation set report=?, status='reviewed' where incident=? and report is null",
+            encode(report),id);
+    }
+
+    Investigation investigation(String id) {
+        return db.query("select * from ss_investigation where incident=?",(rs,i)->{
+            String report=rs.getString("report");
+            return new Investigation(id,rs.getString("status"),report==null?null:read(report,com.fasterxml.jackson.databind.JsonNode.class),
+                rs.getString("admin_decision"),rs.getString("admin_reason"),rs.getString("decided_at"));
+        },id).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"No investigation for this decision"));
+    }
+
+    Investigation decideInvestigation(String id, String decision, String reason) {
+        require(Set.of("approved","rejected").contains(decision) && reason!=null && !reason.isBlank() && reason.length()<=1000,
+            "Provide an approval or rejection and a reason");
+        if(db.update("""
+            update ss_investigation set admin_decision=?,admin_reason=?,decided_at=?
+              where incident=? and status='reviewed' and admin_decision is null
+            """,decision,reason.strip(),Instant.now().toString(),id)!=1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Report is pending or already decided");
+        return investigation(id);
+    }
+
+    Event event(String id) {
+        return db.query("select payload from ss_event where id=?", (rs,i) -> read(rs.getString(1),Event.class), id)
+            .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     List<Object> export(String id) {
-        Event event = db.query("select payload from ss_event where id=?", (rs,i) -> read(rs.getString(1),Event.class), id)
-            .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        var messages = InvestigatorExport.messages(this, event);
+        var messages = InvestigatorExport.messages(this, event(id));
         for (Object message : messages)
             require(encode(message).getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 100000, "Message too large");
         return messages;
@@ -170,7 +235,19 @@ final class PolicyStore {
     }
 
     List<ServiceKey> services() {
-        return db.query("select service,issued from ss_service order by service", (rs,i) -> new ServiceKey(rs.getString(1),rs.getString(2)));
+        return db.query("""
+            select s.service,s.issued,(select count(*) from ss_cap c where c.service=s.service and c.seen>=?)
+            from ss_service s order by s.service
+            """,(rs,i)->new ServiceKey(rs.getString(1),rs.getString(2),rs.getInt(3)),System.currentTimeMillis()-90000);
+    }
+
+    void provisionDocumentKey(String token) throws java.security.GeneralSecurityException {
+        require(token.matches("[a-f0-9]{64}"),"Invalid provisioned document service key");
+        String digest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var keys = db.queryForList("select digest from ss_service where service='document-service'",String.class);
+        if (keys.isEmpty()) register("document-service",digest);
+        else if (!keys.getFirst().equals(digest)) throw new IllegalStateException("Configured document key differs from the stored key");
     }
 
     void register(String name, String digest) {

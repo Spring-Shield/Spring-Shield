@@ -1,0 +1,130 @@
+[CmdletBinding()]
+param(
+    [string]$MavenRepository = (Join-Path $env:USERPROFILE '.m2/repository'),
+    [switch]$SkipBuild,
+    [switch]$LocalSampleData
+)
+$ErrorActionPreference = 'Stop'
+$enterprise = Join-Path $PSScriptRoot 'enterprise-it-platform'
+$shield = Join-Path $PSScriptRoot 'shield'
+$investigator = Join-Path $PSScriptRoot 'agents/investigator'
+$environmentFile = Join-Path $shield '.env'
+$data = Join-Path $shield 'data'
+$tls = Join-Path $data 'tls'
+$runtime = Join-Path $investigator 'runtime'
+function Invoke-Checked([string]$Command, [string[]]$Arguments) {
+    & $Command @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
+}
+function Import-ProjectEnvironment([string]$File) {
+    foreach ($line in Get-Content -LiteralPath $File) {
+        if ($line -match '^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)$') {
+            $value = $Matches[2].Trim().Trim('"', "'")
+            [Environment]::SetEnvironmentVariable($Matches[1], $value, 'Process')
+        }
+    }
+}
+foreach ($directory in @($tls, (Join-Path $data 'live'), $runtime)) {
+    New-Item -ItemType Directory -Path $directory -Force | Out-Null
+}
+if (!(Test-Path -LiteralPath $environmentFile)) {
+    $names = 'SHIELD_ADMIN_TOKEN', 'SHIELD_DOCUMENT_TOKEN', 'SHIELD_TLS_PASSWORD', 'SHIELD_REDIS_PASSWORD', 'SHIELD_BROKER_PASSWORD'
+    $entries = foreach ($name in $names) {
+        $secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+        "$name=$secret"
+    }
+    [IO.File]::WriteAllLines($environmentFile, [string[]]$entries)
+}
+Import-ProjectEnvironment (Join-Path $investigator '.env')
+Import-ProjectEnvironment $environmentFile
+if (!$env:GROQ_API_KEY) { throw 'GROQ_API_KEY is missing from agents/investigator/.env.' }
+$keytool = (Get-Command keytool.exe -ErrorAction SilentlyContinue).Source
+if (!$keytool) {
+    $javaSettings = & java '-XshowSettings:properties' '-version' 2>&1
+    $javaHomeLine = $javaSettings | Select-String '^\s*java\.home\s*=' | Select-Object -First 1
+    if (!$javaHomeLine) { throw 'Set JAVA_HOME to a JDK installation that includes keytool.' }
+    $keytool = Join-Path (($javaHomeLine.Line -split '=',2)[1].Trim()) 'bin/keytool.exe'
+}
+$identity = Join-Path $tls 'identity.p12'
+$trust = Join-Path $tls 'public-trust.p12'
+$certificate = Join-Path $tls 'localhost.pem'
+if (!(Test-Path -LiteralPath $identity)) {
+    Invoke-Checked $keytool @('-genkeypair','-alias','shield','-keyalg','RSA','-keysize','3072','-validity','365',
+        '-dname','CN=localhost','-ext','SAN=dns:localhost,dns:shield-host,ip:127.0.0.1','-storetype','PKCS12',
+        '-keystore',$identity,'-storepass:env','SHIELD_TLS_PASSWORD')
+}
+if (!(Test-Path -LiteralPath $certificate)) {
+    Invoke-Checked $keytool @('-exportcert','-rfc','-alias','shield','-keystore',$identity,
+        '-storepass:env','SHIELD_TLS_PASSWORD','-file',$certificate)
+}
+if (!(Test-Path -LiteralPath $trust)) {
+    Invoke-Checked $keytool @('-importcert','-noprompt','-alias','shield','-file',$certificate,
+        '-keystore',$trust,'-storetype','PKCS12','-storepass','changeit')
+}
+if (!$SkipBuild) {
+    Push-Location (Join-Path $shield 'console')
+    try {
+        if (!(Test-Path 'node_modules/@angular/cli')) { Invoke-Checked npm.cmd @('ci') }
+        Invoke-Checked npm.cmd @('run','build')
+    } finally { Pop-Location }
+    $mavenOptions = @("-Dmaven.repo.local=$MavenRepository",'-B','-ntp','-DskipTests','-Dmaven.jar.forceCreation=true')
+    Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $shield 'pom.xml'),'install'))
+    $frontend=Join-Path $enterprise 'frontend'
+    Push-Location $frontend
+    try {
+        if (!(Test-Path 'node_modules/@angular/cli')) { Invoke-Checked npm.cmd @('ci') }
+        Invoke-Checked npm.cmd @('run','build')
+    } finally { Pop-Location }
+    Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise 'infrastructure/api-gateway/pom.xml'),'-Pangular-ui','package'))
+    foreach ($module in @('infrastructure/config-server','services/document-service','services/company-employee-service')) {
+        Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise "$module/pom.xml"),'package'))
+    }
+}
+$artifacts = @(
+    (Join-Path $shield 'shield-server/target/shield-server-1.0.0-SNAPSHOT.jar'),
+    (Join-Path $enterprise 'infrastructure/config-server/target/config-server-0.1.0-SNAPSHOT.jar'),
+    (Join-Path $enterprise 'services/document-service/target/document-service-0.1.0-SNAPSHOT.jar'),
+    (Join-Path $enterprise 'services/company-employee-service/target/company-employee-service-0.1.0-SNAPSHOT.jar'),
+    (Join-Path $enterprise 'infrastructure/api-gateway/target/api-gateway-0.1.0-SNAPSHOT.jar')
+)
+foreach ($artifact in $artifacts) {
+    if (!(Test-Path -LiteralPath $artifact -PathType Leaf)) { throw "Build required. Missing $artifact" }
+}
+$deployment = Join-Path $data 'deploy'
+New-Item -ItemType Directory -Path $deployment -Force | Out-Null
+$buildKeys = 'SHIELD_HOST_BUILD', 'SHIELD_CONFIG_BUILD', 'SHIELD_DOCUMENT_BUILD', 'SHIELD_COMPANY_BUILD', 'SHIELD_GATEWAY_BUILD'
+for ($index = 0; $index -lt $artifacts.Count; $index++) {
+    $hash = (Get-FileHash -LiteralPath $artifacts[$index]).Hash
+    $deployed = Join-Path $deployment "$hash.jar"
+    if (!(Test-Path -LiteralPath $deployed)) { Copy-Item -LiteralPath $artifacts[$index] -Destination $deployed }
+    if ((Get-FileHash -LiteralPath $deployed).Hash -ne $hash) { throw "Deployment artifact changed during packaging: $hash" }
+    [Environment]::SetEnvironmentVariable($buildKeys[$index], $hash, 'Process')
+}
+$compose = @('compose','--project-directory',$enterprise,'-p','enterprise-it-platform','-f',(Join-Path $enterprise 'docker-compose.yml'))
+if ($LocalSampleData) { $compose += @('-f',(Join-Path $enterprise 'compose.demo.yml')) }
+$compose += @('-f',(Join-Path $PSScriptRoot 'compose.shield.yml'))
+Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','720'))
+$python = Join-Path $investigator '.venv/Scripts/python.exe'
+if (!(Test-Path -LiteralPath $python)) {
+    Invoke-Checked python @('-m','venv',(Join-Path $investigator '.venv'))
+    Invoke-Checked $python @('-m','pip','install','-r',(Join-Path $investigator 'requirements.txt'))
+}
+$env:INVESTIGATOR_AMQP_URL = "amqp://shield:$env:SHIELD_BROKER_PASSWORD@127.0.0.1:5679/%2F"
+$pidPath = Join-Path $runtime 'enterprise-shield-worker.pid'
+$old = if (Test-Path -LiteralPath $pidPath) {
+    $savedId = Get-Content -LiteralPath $pidPath -TotalCount 1
+    Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$savedId)" -ErrorAction SilentlyContinue
+}
+if (!$old -or $old.CommandLine -notlike '*enterprise-shield.sqlite3*worker*') {
+    $process = Start-Process -FilePath $python -ArgumentList '-B agent.py --database runtime/enterprise-shield.sqlite3 --provider groq worker' `
+        -WorkingDirectory $investigator -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $runtime 'enterprise-shield-worker.out.log') `
+        -RedirectStandardError (Join-Path $runtime 'enterprise-shield-worker.err.log')
+    Set-Content -LiteralPath $pidPath -Value $process.Id
+    Start-Sleep -Seconds 2
+    if ($process.HasExited) { throw 'The agent worker exited. Check agents/investigator/runtime/enterprise-shield-worker.err.log.' }
+}
+Write-Output 'Enterprise IT: http://localhost:8080/'
+Write-Output 'Shield: https://localhost:8098/'
+Write-Output 'Administrator token: SHIELD_ADMIN_TOKEN in shield/.env'
+Write-Output 'Document service token: SHIELD_DOCUMENT_TOKEN in shield/.env'

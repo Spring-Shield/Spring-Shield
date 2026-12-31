@@ -17,8 +17,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 @ConditionalOnProperty(name="spring-shield.host.enabled", havingValue="true")
 public class ShieldHostAutoConfiguration {
     @Bean
-    PolicyStore shieldPolicyStore(JdbcTemplate jdbc, ObjectMapper mapper, TransactionTemplate tx) throws Exception {
-        return new PolicyStore(jdbc, mapper, tx);
+    PolicyStore shieldPolicyStore(JdbcTemplate jdbc, ObjectMapper mapper, TransactionTemplate tx,
+                                  @Value("${spring-shield.host.document-token:}") String documentToken) throws Exception {
+        var store = new PolicyStore(jdbc, mapper, tx);
+        if (!documentToken.isBlank()) store.provisionDocumentKey(documentToken);
+        return store;
     }
 
     @Bean
@@ -44,7 +47,16 @@ public class ShieldHostAutoConfiguration {
     }
 
     @Bean
-    ShieldController shieldController(PolicyStore store, @Value("${spring-shield.host.admin-token}") String token, RuleWorkflow workflow) {
-        return new ShieldController(store, token, workflow);
+    @ConditionalOnProperty(name="spring-shield.investigation.enabled",havingValue="true")
+    InvestigationBridge shieldInvestigationBridge(PolicyStore store, ObjectMapper json, RabbitTemplate rabbit) {
+        return new InvestigationBridge(store,json,rabbit);
+    }
+
+    @Bean
+    ShieldController shieldController(PolicyStore store, @Value("${spring-shield.host.admin-token}") String token, RuleWorkflow workflow,
+                                      @Value("${spring-shield.investigation.enabled:false}") boolean investigate) {
+        var controller=new ShieldController(store, token, workflow);
+        controller.investigate(investigate);
+        return controller;
     }
 }

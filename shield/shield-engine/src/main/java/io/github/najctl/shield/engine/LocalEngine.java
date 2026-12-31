@@ -48,8 +48,12 @@ public final class LocalEngine {
                     Plugin plugin=plugins.get(input.getKey());
                     if (plugin==null || !input.getValue().equals(plugin.type())) throw new IllegalStateException();
                 }
-                block=guard.policy().blocks(context,r,plugins);
+                var result=guard.policy().evaluate(context,r,plugins);
+                block=result.blocked();
                 reason=block?"CEL deny condition matched":"CEL deny condition false";
+                if (result.requestCount()!=null) {
+                    reason+="; request_count="+result.requestCount()+" in a "+guard.policy().windowSeconds()+"s window";
+                }
             } catch (Exception unavailable) {
                 block=true;
                 reason="Required plugin or evaluation unavailable";

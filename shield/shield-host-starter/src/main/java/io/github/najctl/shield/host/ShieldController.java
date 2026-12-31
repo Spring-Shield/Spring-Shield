@@ -20,6 +20,10 @@ final class ShieldController {
     private final byte[] admin;
     private final SecureRandom random = new SecureRandom();
 
+    private boolean investigate;
+    void investigate(boolean enabled) { investigate=enabled; }
+    record AdminDecision(String decision, String reason) {}
+
     private final RuleWorkflow workflow;
     ShieldController(PolicyStore store, String token, RuleWorkflow workflow) {
         this.workflow=workflow;
@@ -57,7 +61,7 @@ final class ShieldController {
     @PostMapping("/observations")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void observe(@RequestHeader(value="Authorization", defaultValue="") String auth,@RequestBody Observation observation) {
-        store.observe(store.service(HexFormat.of().formatHex(credential(auth))),observation);
+        store.observe(store.service(HexFormat.of().formatHex(credential(auth))),observation,investigate);
     }
 
     @PostMapping("/sync")
@@ -75,6 +79,13 @@ final class ShieldController {
     RuleWorkflow.Result generate(@RequestHeader(value="Authorization", defaultValue="") String auth,@RequestBody RuleWorkflow.Request request) {
         authorize(auth);
         return workflow.generate(request);
+    }
+
+    @PostMapping("/rules/{id}/drafts/groq")
+    RuleWorkflow.Result revise(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                @PathVariable String id, @RequestBody RuleWorkflow.RevisionRequest request) {
+        authorize(auth);
+        return workflow.revise(id,request);
     }
 
     @PostMapping("/drafts")
@@ -103,7 +114,7 @@ final class ShieldController {
 
     @ExceptionHandler(ResponseStatusException.class)
     ResponseEntity<?> failure(ResponseStatusException e) {
-        return ResponseEntity.status(e.getStatusCode()).body(Map.of("detail",Objects.toString(e.getReason(),"Request denied")));
+        return ResponseEntity.status(e.getStatusCode()).headers(e.getHeaders()).body(Map.of("detail",Objects.toString(e.getReason(),"Request denied")));
     }
 
     @GetMapping("/rules")
@@ -129,6 +140,20 @@ final class ShieldController {
                                    @RequestParam(defaultValue="0") int offset) {
         authorize(auth);
         return store.events(offset);
+    }
+
+    @GetMapping("/events/{id}/investigation")
+    PolicyStore.Investigation investigation(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                             @PathVariable String id) {
+        authorize(auth);
+        return store.investigation(id);
+    }
+
+    @PostMapping("/events/{id}/investigation/decision")
+    PolicyStore.Investigation decideInvestigation(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                                    @PathVariable String id, @RequestBody AdminDecision decision) {
+        authorize(auth);
+        return store.decideInvestigation(id,decision.decision(),decision.reason());
     }
 
     @GetMapping("/events/{id}/messages")

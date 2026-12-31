@@ -77,6 +77,7 @@ class RuleLifecycleTest {
                 "missing",mode.get()==4?List.of("classification"):List.of());
             var body=JSON.writeValueAsBytes(Map.of("choices",List.of(Map.of("finish_reason","stop",
                 "message",Map.of("content",mode.get()==3?"invalid":JSON.writeValueAsString(reply))))));
+            if(status==429) exchange.getResponseHeaders().set("Retry-After","23");
             exchange.sendResponseHeaders(status,body.length);
             try(var out=exchange.getResponseBody()){out.write(body);}
         });
@@ -141,7 +142,13 @@ class RuleLifecycleTest {
     @Test void invalidOrUnavailableModelNeverPublishes() throws Exception {
         var initial=sync("one",true);
         mode.set(1);post(ADMIN,"drafts/groq",INTENT,400);
-        mode.set(2);post(ADMIN,"drafts/groq",INTENT,502);
+        mode.set(2);
+        var throttled=HttpRequest.newBuilder(URI.create(url+"/shield/v1/drafts/groq"))
+            .header("Authorization","Bearer "+ADMIN).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(INTENT))).build();
+        var response=http.send(throttled,HttpResponse.BodyHandlers.discarding());
+        assertEquals(429,response.statusCode());
+        assertEquals("23",response.headers().firstValue("Retry-After").orElseThrow());
         mode.set(3);post(ADMIN,"drafts/groq",INTENT,502);
         mode.set(4);assertEquals("classification",post(ADMIN,"drafts/groq",INTENT,200).at("/missing/0").asText());
         assertEquals(initial,sync("one",true));
