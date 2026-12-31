@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from investigation import ModelError, investigate
-from providers import GroqFirstChat, ProviderHTTPError, make_chat, read_message, wire_messages
+from providers import GroqFirstChat, ProviderHTTPError, load_env_file, make_chat, read_message, wire_messages
 from storage import ROOT, Store
 
 
@@ -41,11 +41,20 @@ class ProviderTests(unittest.TestCase):
                 send.assert_not_called()
 
     def test_default_is_local_and_hosted_requires_its_own_key(self):
-        with patch.dict(os.environ, {}, clear=True):
+        with TemporaryDirectory() as scratch, patch("providers.ENV_FILE", Path(scratch) / "missing.env"), patch.dict(os.environ, {}, clear=True):
             self.assertEqual(make_chat("ollama", None, "http://localhost:11434").model, "qwen3:8b")
-            for provider, key_name in (("groq", "GROQ_API_KEY"), ("openrouter", "OPENROUTER_API_KEY")):
-                with self.subTest(provider=provider), self.assertRaisesRegex(ModelError, key_name):
-                    make_chat(provider, None, "")
+            with self.assertRaisesRegex(ModelError, "GROQ_API_KEY"):
+                make_chat("groq", None, "")
+            with self.assertRaisesRegex(ModelError, "OPENROUTER_API_KEY"):
+                make_chat("openrouter", None, "")
+
+    def test_env_file_supplies_rotating_groq_keys(self):
+        with TemporaryDirectory() as scratch:
+            env_file = Path(scratch) / ".env"
+            env_file.write_text('GROQ_API_KEY="gsk_one,gsk_two"\n', encoding="utf-8")
+            with patch("providers.ENV_FILE", env_file), patch.dict(os.environ, {}, clear=True):
+                load_env_file(env_file, override=True)
+                self.assertEqual(make_chat("groq", None, "").keys, ["gsk_one", "gsk_two"])
 
     def test_groq_first_works_without_a_backup_key(self):
         for backup in (None, "", "   "):

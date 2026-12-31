@@ -52,9 +52,16 @@ def replay(url, store, messages, investigator, reviewer):
 
             method, _, body = channel.basic_get(names.admin, auto_ack=False)
             saved = store.reviewed(scope, key, 1)
-            expected = {"type": "admin_review", "investigation_id": report["investigation_id"],
-                        "report": report}
-            if not method or json.loads(body) != expected or saved != report or store.report(scope, key, 1) != report:
+            delivered = json.loads(body) if method else None
+            if (
+                not delivered
+                or delivered.get("type") != "admin_review"
+                or delivered.get("investigation_id") != report["investigation_id"]
+                or delivered.get("report") != report
+                or not set(delivered) <= {"type", "investigation_id", "report", "correlation_id"}
+                or saved != report
+                or store.report(scope, key, 1) != report
+            ):
                 raise RuntimeError("Admin delivery, worker result and SQLite do not match.")
             channel.basic_ack(method.delivery_tag)
             return saved

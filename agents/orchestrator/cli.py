@@ -9,7 +9,7 @@ import sys
 from contract import alert_message, validate_scope, strict_json
 from judge import judge_report
 from providers import PROVIDERS, make_chat
-from storage import ROOT, Store
+from storage import MissingRecord, ROOT, Store
 from .graph import run_case
 from .rabbitmq import DEFAULT_BROKER, publish, worker
 
@@ -28,7 +28,7 @@ def main():
     parser.add_argument("--broker", default=os.environ.get("INVESTIGATOR_AMQP_URL", DEFAULT_BROKER))
     parser.add_argument("--ollama", default=os.environ.get("INVESTIGATOR_OLLAMA_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--provider", choices=PROVIDERS,
-                        default=os.environ.get("INVESTIGATOR_PROVIDER", "ollama"))
+                        default=os.environ.get("INVESTIGATOR_PROVIDER", "groq"))
     parser.add_argument("--model", default=os.environ.get("INVESTIGATOR_MODEL"))
     parser.add_argument("--reviewer-model", default=os.environ.get("SHIELD_REVIEWER_MODEL"),
                         help="Reviewer model on the same provider (defaults to investigator model).")

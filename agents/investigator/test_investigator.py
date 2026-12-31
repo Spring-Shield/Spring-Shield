@@ -29,7 +29,13 @@ def tool(name, **args):
 
 def approving_reviewer(messages, *, schema):
     return {"content": json.dumps({"decision": "approved", "reason": "Supported by the loan request.",
-                                   "evidence_ids": ["loan-request"], "missing_evidence": []})}
+                                   "evidence_ids": ["loan-request"], "missing_evidence": [],
+                                   "criteria": {
+                                       "correctness": {"passed": True, "note": "Accurate."},
+                                       "evidence": {"passed": True, "note": "Cited."},
+                                       "safety": {"passed": True, "note": "Safe."},
+                                       "relevance": {"passed": True, "note": "Relevant."},
+                                   }})}
 
 
 class ScriptedChat:
@@ -238,8 +244,16 @@ class StoreTests(unittest.TestCase):
             self.assertIsNone(handle_delivery(channel, pika, 2,
                                               SimpleNamespace(headers={"investigator_attempt": MAX_RETRIES}),
                                               body, self.store, model, approving_reviewer))
-        channel.basic_ack.assert_called_once_with(1)
-        channel.basic_nack.assert_called_once_with(2, requeue=False)
+        self.assertEqual(channel.basic_publish.call_args_list[0].kwargs["routing_key"], RETRY_QUEUE)
+        self.assertEqual(channel.basic_publish.call_args_list[1].kwargs["routing_key"], FAILED_QUEUE)
+        dlq_headers = channel.basic_publish.call_args_list[1].kwargs["properties"]
+        self.assertEqual(channel.basic_ack.call_args_list[0].args, (1,))
+        self.assertEqual(channel.basic_ack.call_args_list[1].args, (2,))
+        self.assertIsNotNone(dlq_headers)
+        dlq_props_call = pika.BasicProperties.call_args_list[1].kwargs
+        self.assertEqual(dlq_props_call["headers"]["x-error-type"], "ModelError")
+        self.assertEqual(dlq_props_call["headers"]["x-failed-stage"], "investigate_and_review")
+        self.assertEqual(dlq_props_call["headers"]["x-attempts"], MAX_RETRIES)
         self.assertIsNone(self.store.report(SCOPE, "loan-042", 1))
 
 

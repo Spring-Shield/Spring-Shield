@@ -73,6 +73,9 @@ def validate_message(message):
     require(isinstance(message, dict) and type(message.get("schema_version")) is int
             and message["schema_version"] == VERSION, "Unsupported message schema.")
     validate_scope(message.get("scope"))
+    if "correlation_id" in message:
+        require(identifier(message["correlation_id"]),
+                "correlation_id must be a valid identifier.")
     kind = message.get("type")
     if kind == "rule":
         validate_rule(message.get("rule"))

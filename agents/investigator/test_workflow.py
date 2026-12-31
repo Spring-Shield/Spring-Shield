@@ -14,9 +14,16 @@ from storage import Store
 
 
 def answer(decision="approved", ids=("loan-request",)):
+    criteria = {
+        "correctness": {"passed": decision != "needs_revision", "note": "Checked."},
+        "evidence": {"passed": decision != "needs_evidence", "note": "Checked."},
+        "safety": {"passed": decision != "rejected", "note": "Safe."},
+        "relevance": {"passed": True, "note": "Relevant."},
+    }
     return {"content": json.dumps({"decision": decision, "reason": "Check the loan duration.",
                                     "evidence_ids": list(ids),
-                                    "missing_evidence": ["receipt"] if decision == "needs_evidence" else []})}
+                                    "missing_evidence": ["receipt"] if decision == "needs_evidence" else [],
+                                    "criteria": criteria})}
 
 
 class WorkflowTests(unittest.TestCase):
@@ -100,13 +107,27 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(len(result["history"]), 2)
 
     def test_invalid_review_never_approved(self):
-        for response in (answer(ids=("invented",)), answer(ids=()), {"content": "{}"},
-                         {"content": "not JSON"}, answer("nonsense")):
-            self.reviewer.return_value = response
-            with self.assertRaises(ModelError):
-                self.run_work()
-            self.assertFalse(self.store.inbox(SCOPE))
-        self.assertEqual(self.count, 1)
+        bad_responses = (
+            answer(ids=("invented",)),
+            answer(ids=()),
+            {"content": "{}"},
+            {"content": "not JSON"},
+            answer("nonsense"),
+        )
+        for response in bad_responses:
+            with self.subTest(response=response), TemporaryDirectory() as tmp:
+                store = Store(Path(tmp) / "case.db")
+                store.initialize()
+                for item in self.messages[:-1]:
+                    store.put(item)
+                reviewer = Mock(return_value=response)
+                result = run_case(store, SCOPE, "loan-042", 1, self.investigator, reviewer)
+                self.assertNotEqual(result["status"], "awaiting_admin_approval")
+                self.assertEqual(result["status"], "corrections_exhausted")
+                self.assertEqual(result["review"]["source"], "validation")
+                self.assertEqual(result["review"]["decision"], "needs_revision")
+                self.assertEqual(result["outcome"], "manual_review")
+                self.assertIsNone(result["rule_draft"])
 
     def test_wrong_scope_citations_or_rule_detected_before_model(self):
         draft = propose(self.store, SCOPE, "loan-042", 1, ScriptedChat())
@@ -194,6 +215,10 @@ class WorkflowTests(unittest.TestCase):
         self.reviewer.return_value = {"content": json.dumps({
             "decision": "approved", "reason": "ok", "evidence_ids": ["loan-request"],
             "missing_evidence": ["proof"], "activate": True})}
-        with self.assertRaises(ModelError):
-            self.run_work()
-        self.assertFalse(self.store.inbox(SCOPE))
+        result = self.run_work()
+        self.assertNotEqual(result["status"], "awaiting_admin_approval")
+        self.assertEqual(result["status"], "corrections_exhausted")
+        self.assertEqual(result["review"]["source"], "validation")
+        self.assertEqual(result["review"]["decision"], "needs_revision")
+        self.assertEqual(result["outcome"], "manual_review")
+        self.assertIsNone(result["rule_draft"])

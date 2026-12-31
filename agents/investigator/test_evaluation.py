@@ -21,9 +21,16 @@ def simulated(messages, *, tools=None, schema=None):
         decision = "needs_evidence" if missing else "approved"
         if proposal["recommendation"] == "Unsupported":
             decision = "needs_revision"
+        criteria = {
+            "correctness": {"passed": decision != "needs_revision", "note": "Checked."},
+            "evidence": {"passed": decision != "needs_evidence", "note": "Checked."},
+            "safety": {"passed": decision != "rejected", "note": "Safe."},
+            "relevance": {"passed": True, "note": "Relevant."},
+        }
         return {"content": json.dumps({"decision": decision, "reason": "Verify facts",
                                        "missing_evidence": ["policy"] if missing else [],
-                                       "evidence_ids": proposal["evidence_ids"]})}
+                                       "evidence_ids": proposal["evidence_ids"],
+                                       "criteria": criteria})}
     records = data["requested_records"]
     rule = next(iter(records["get_rules"].values()))
     facts = next(iter(records["get_evidence"].values()))
@@ -67,8 +74,14 @@ class EvaluationTests(unittest.TestCase):
 
     def test_detect_regression(self):
         def wrong_review(*args, **kwargs):
-            return {"content": json.dumps(dict(decision="rejected", reason="Test", evidence_ids=[],
-                                               missing_evidence=[]))}
+            return {"content": json.dumps(dict(
+                decision="rejected", reason="Test", evidence_ids=[], missing_evidence=[],
+                criteria={
+                    "correctness": {"passed": False, "note": "Rejected."},
+                    "evidence": {"passed": True, "note": "Checked."},
+                    "safety": {"passed": False, "note": "Unsafe test verdict."},
+                    "relevance": {"passed": True, "note": "Checked."},
+                }))}
         result = evaluate(simulated, wrong_review, "finance-partial-delivery")
         self.assertEqual((result["first_matches"], result["regressed"], result["final_matches"]), (1, 1, 0))
 

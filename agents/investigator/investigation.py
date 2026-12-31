@@ -66,7 +66,9 @@ Set draft to null unless the outcome is draft_rule."""
 
 
 class ModelError(RuntimeError):
-    pass
+    def __init__(self, message="", *, retryable=True):
+        super().__init__(message)
+        self.retryable = bool(retryable)
 
 
 class OllamaChat:
@@ -81,7 +83,7 @@ class OllamaChat:
             "model": self.model, "messages": messages, "stream": False, "think": False,
             "options": {"temperature": 0, "num_ctx": 4096,
                         "num_predict": 140 if tools is not None else (
-                            80 if schema and "keys" in schema["properties"] else 300)},
+                            80 if schema and "keys" in schema["properties"] else 500)},
         }
         if tools is not None:
             body["tools"] = tools

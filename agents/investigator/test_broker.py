@@ -47,8 +47,15 @@ class BrokerTests(unittest.TestCase):
             elif "Review a proposed" in prompt:
                 calls.append("review")
                 decision = "needs_revision" if calls.count("review") < 3 else "approved"
+                criteria = {
+                    "correctness": {"passed": decision == "approved", "note": "Check."},
+                    "evidence": {"passed": True, "note": "Cited."},
+                    "safety": {"passed": True, "note": "Safe."},
+                    "relevance": {"passed": True, "note": "Relevant."},
+                }
                 message = {"content": json.dumps({"decision": decision, "reason": "Verify five days.",
-                    "evidence_ids": ["loan-request", "membership-record"], "missing_evidence": []})}
+                    "evidence_ids": ["loan-request", "membership-record"], "missing_evidence": [],
+                    "criteria": criteria})}
             else:
                 calls.append("report")
                 message = {"content": json.dumps({"outcome": "no_change", "finding": "Five day limit.",

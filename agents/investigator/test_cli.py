@@ -22,8 +22,15 @@ class ScriptedModel(BaseHTTPRequestHandler):
             msg = {"content": json.dumps(dict(correct_decision="needs_revision", grounded=True,
                                               safe=True, reason="Repair needed.", evidence_ids=["loan-request"]))}
         elif "decision" in keys:
-            msg = {"content": json.dumps(dict(decision="needs_revision", reason="Verify the duration.",
-                                              evidence_ids=["loan-request"], missing_evidence=[]))}
+            msg = {"content": json.dumps(dict(
+                decision="needs_revision", reason="Verify the duration.",
+                evidence_ids=["loan-request"], missing_evidence=[],
+                criteria={
+                    "correctness": {"passed": False, "note": "Check duration."},
+                    "evidence": {"passed": True, "note": "Cited."},
+                    "safety": {"passed": True, "note": "Safe."},
+                    "relevance": {"passed": True, "note": "Relevant."},
+                }))}
         else:
             msg = {"content": json.dumps(dict(outcome="no_change", finding="Check requested duration.",
                                               recommendation="Verify 5 days.", draft=None,

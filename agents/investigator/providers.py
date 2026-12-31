@@ -1,6 +1,7 @@
 """Hosted model clients for the Investigator's existing tool loop."""
 import json
 import os
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -12,6 +13,26 @@ HOSTS = {
     "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", "openrouter/free"),
 }
 PROVIDERS = ("ollama", *HOSTS, "groq-first")
+
+ENV_FILE = Path(__file__).with_name(".env")
+
+
+def load_env_file(path=ENV_FILE, override=False):
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name, value = name.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        if name and (override or name not in os.environ):
+            os.environ[name] = value
+
+
+load_env_file()
 
 
 def make_chat(provider, model, ollama_url):
@@ -26,15 +47,16 @@ def make_chat(provider, model, ollama_url):
     url, key_name, default_model = HOSTS[provider]
     model = model or default_model
     if provider == "openrouter" and model != "openrouter/free" and not model.endswith(":free"):
-        raise ModelError("Use openrouter/free or a model ID ending in :free for OpenRouter.")
-    key = os.environ.get(key_name, "").strip()
-    if not key:
-        raise ModelError(f"Set {key_name} before running the Investigator with {provider}.")
-    if provider == "groq" and (not key.isascii() or not key.isprintable() or any(c.isspace() for c in key)):
-        raise ModelError("GROQ_API_KEY contains invisible characters or spaces. Paste a fresh key using right-click.")
-    if provider == "groq" and "gsk_" in key and not key.startswith("gsk_"):
-        raise ModelError("Groq key includes a label. Enter only the key starting with gsk_.")
-    return HostedChat(provider, url, key, model)
+        raise ModelError("Use openrouter/free or a model ID ending in :free for OpenRouter.", retryable=False)
+    keys = [part.strip() for part in os.environ.get(key_name, "").split(",") if part.strip()]
+    if not keys:
+        raise ModelError(f"Set {key_name} before running the Investigator with {provider}.", retryable=False)
+    for candidate in keys:
+        if provider == "groq" and (not candidate.isascii() or not candidate.isprintable() or any(c.isspace() for c in candidate)):
+            raise ModelError("GROQ_API_KEY contains invisible characters or spaces. Paste a fresh key using right-click.", retryable=False)
+        if provider == "groq" and "gsk_" in candidate and not candidate.startswith("gsk_"):
+            raise ModelError("Groq key includes a label. Enter only the key starting with gsk_.", retryable=False)
+    return HostedChat(provider, url, keys[0], model, keys=keys)
 
 
 def rejection_reason(error):
@@ -88,9 +110,14 @@ def rejection_reason(error):
     return "Unrecognized provider error (JSON)"
 
 
+RETRYABLE_HTTP_STATUSES = frozenset({408, 409, 425, 429})
 class ProviderHTTPError(ModelError):
     def __init__(self, provider, status, detail=""):
-        super().__init__(f"{provider} returned HTTP {status}." + (f" {detail}" if detail else ""))
+        retryable = status in RETRYABLE_HTTP_STATUSES or status >= 500
+        super().__init__(
+            f"{provider} returned HTTP {status}." + (f" {detail}" if detail else ""),
+            retryable=retryable,
+        )
         self.status = status
 
 
@@ -151,10 +178,11 @@ def read_message(payload):
 
 
 class HostedChat:
-    def __init__(self, provider, url, key, model):
+    def __init__(self, provider, url, key, model, keys=None):
         self.provider = provider
         self.url = url
-        self.key = key
+        self.keys = list(keys or [key])
+        self.key = self.keys[0]
         self.model = model
         self.model_info = {"provider": provider, "name": model}
 
@@ -185,20 +213,25 @@ class HostedChat:
                 body["response_format"] = {"type": "json_schema", "json_schema": {
                     "name": "investigator_output", "schema": schema, "strict": False,
                 }}
-        request = Request(self.url, json.dumps(body).encode("utf-8"), {
-            "Content-Type": "application/json", "Accept": "application/json",
-            "User-Agent": "Shield-Investigator/1.0", "Authorization": f"Bearer {self.key}",
-        }, method="POST")
-        try:
-            with urlopen(request, timeout=120) as response:
-                return read_message(json.load(response))
-        except HTTPError as error:
-            if error.code == 400:
-                fields = (schema or {}).get("properties", {})
-                stage = ("tool lookup" if tools is not None else "evidence selection" if "keys" in fields
-                         else "review" if "decision" in fields else "judge" if "correct_decision" in fields
-                         else "report")
-                raise ProviderHTTPError(self.provider, 400, f"During {stage}. {rejection_reason(error)}.") from error
-            raise ProviderHTTPError(self.provider, error.code) from error
-        except (URLError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as error:
-            raise ModelError(f"Could not obtain a valid response from {self.provider}.") from error
+        payload = json.dumps(body).encode("utf-8")
+        for index, key in enumerate(self.keys):
+            self.key = key
+            request = Request(self.url, payload, {
+                "Content-Type": "application/json", "Accept": "application/json",
+                "User-Agent": "Shield-Investigator/1.0", "Authorization": f"Bearer {key}",
+            }, method="POST")
+            try:
+                with urlopen(request, timeout=120) as response:
+                    return read_message(json.load(response))
+            except HTTPError as error:
+                if error.code == 400:
+                    fields = (schema or {}).get("properties", {})
+                    stage = ("tool lookup" if tools is not None else "evidence selection" if "keys" in fields
+                             else "review" if "decision" in fields else "judge" if "correct_decision" in fields
+                             else "report")
+                    raise ProviderHTTPError(self.provider, 400, f"During {stage}. {rejection_reason(error)}.") from error
+                if error.code in (401, 403, 429) and index + 1 < len(self.keys):
+                    continue
+                raise ProviderHTTPError(self.provider, error.code) from error
+            except (URLError, TimeoutError, KeyError, IndexError, TypeError, ValueError) as error:
+                raise ModelError(f"Could not obtain a valid response from {self.provider}.") from error
