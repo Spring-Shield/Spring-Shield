@@ -33,7 +33,7 @@ class ShieldFlowTest {
     @Test void realHttpWorkflow() throws Exception {
         assertEquals(401,call("wrong",HttpMethod.GET,"rules",null).getStatusCode().value());
         var rules=call(ADMIN,HttpMethod.GET,"rules",null).getBody();
-        assertEquals(60,rules.size());
+        assertEquals(61,rules.size());
         assertEquals(2,call(ADMIN,HttpMethod.GET,"rules/CORE-09",null).getBody().size());
         var key=call(ADMIN,HttpMethod.POST,"services/it-support-service",null).getBody().get("token").asText();
         assertEquals(401,call(key,HttpMethod.GET,"rules",null).getStatusCode().value());

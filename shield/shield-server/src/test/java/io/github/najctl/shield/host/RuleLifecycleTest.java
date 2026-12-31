@@ -139,6 +139,14 @@ class RuleLifecycleTest {
         post(ADMIN,"drafts/"+b+"/approve",null,409);
     }
 
+    @Test void provisioningDoesNotRestoreRevokedDocumentCredentials() throws Exception {
+        var store=host.getBean(PolicyStore.class);
+        store.provisionDocumentKey(key);
+        store.revoke(SERVICE);
+        store.provisionDocumentKey(key);
+        post(key,"sync",Map.of("instance","revoked","capabilities",Map.of()),401);
+    }
+
     @Test void invalidOrUnavailableModelNeverPublishes() throws Exception {
         var initial=sync("one",true);
         mode.set(1);post(ADMIN,"drafts/groq",INTENT,400);

@@ -31,6 +31,7 @@ final class PolicyStore {
         this.json = json;
         db.execute("create table if not exists ss_policy (id varchar(120), rev integer, payload text not null, primary key(id,rev))");
         db.execute("create table if not exists ss_service (service varchar(120) primary key, digest varchar(64) not null unique, issued varchar(40) not null)");
+        db.execute("create table if not exists ss_service_provisioned (service varchar(120) primary key)");
         db.execute("create table if not exists ss_event (id varchar(36) primary key, created bigint not null, payload text not null)");
         db.execute("create index if not exists ss_created on ss_event(created)");
         db.execute("""
@@ -253,9 +254,25 @@ final class PolicyStore {
         require(token.matches("[a-f0-9]{64}"),"Invalid provisioned document service key");
         String digest = HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
             .digest(token.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-        var keys = db.queryForList("select digest from ss_service where service='document-service'",String.class);
-        if (keys.isEmpty()) register("document-service",digest);
-        else if (!keys.getFirst().equals(digest)) throw new IllegalStateException("Configured document key differs from the stored key");
+        tx.executeWithoutResult(status -> {
+            String service="document-service";
+            boolean initialized=db.queryForObject("select count(*) from ss_service_provisioned where service=?",Long.class,service)>0;
+            var keys=db.queryForList("select digest from ss_service where service=?",String.class,service);
+            if (!initialized) {
+                if (keys.isEmpty()) register(service,digest);
+                else if (!keys.getFirst().equals(digest)) throw new IllegalStateException("Configured document key differs from the stored key");
+                db.update("insert into ss_service_provisioned(service) values(?)",service);
+            } else if (keys.isEmpty() || !keys.getFirst().equals(digest)) {
+                org.slf4j.LoggerFactory.getLogger(PolicyStore.class).warn(
+                    "The configured document key has been revoked or rotated. Set the current key before restarting the document client.");
+            }
+            if (history("DOC-LIST").isEmpty()) {
+                history("DOC-02").stream().findFirst().map(Revision::rule)
+                    .filter(rule -> service.equals(rule.service()) && "documents.download".equals(rule.action()))
+                    .ifPresent(rule -> add(new Rule("DOC-LIST",1,service,"documents.list","Document list permission",
+                        rule.check(),rule.enabled(),false),"Preserve the configured document read permission for the list endpoint"));
+            }
+        });
     }
 
     void register(String name, String digest) {

@@ -31,16 +31,19 @@
 - The document download returned HTTP 200 with `X-Shield-Incident`. Shield showed a connected `document-service` instance with `request_count=int`.
 - The live Groq draft returned `request_count > 12`, `windowSeconds=1`, `countWhen=true`. Shield approved `CEL-1435d75a-8664-4ab5-9f9b-ceee6b02e276` version 1. Real download results were twelve HTTP 200 responses and one HTTP 403.
 - Incident `04548f7d-f421-4643-9e6e-98559159cf91` was published through RabbitMQ. The worker stored the exact rule versions and case and started the Investigator. Groq returned HTTP 429 with Retry-After 864 seconds at 17:54:14 UTC. The pending retry was scheduled for roughly 18:08:38 UTC. The dashboard API reported `submitted`. Continue waiting on this one incident with `verify-enterprise-shield.py --incident 04548f7d-f421-4643-9e6e-98559159cf91`. Do not create another violation to recover the report.
+- Version 3 was drafted with real Groq from rule version 2 and lowered the same policy back to 12. The protected service applied it without restarting. All 12 downloads returned HTTP 200 and Redis counted all 12 in 233 ms.
 - Version 2 raised the same rule to 13. The document container start time remained `2026-12-31T17:50:47.904319046Z`. All 13 downloads returned HTTP 200. A dedicated Redis monitor proved those 13 counter increments spanned 327 ms despite slower HTTP response completion. The stored block retains rule version 1.
 - Found that Maven reused a packaged document JAR after only a dependency changed. The launcher now forces JAR creation and validates content-addressed deployment copies. This prevents an older Shield client from being silently reused.
 - Rotated the local TLS keystore password after the initial Java trust-store startup logged it. The certificate and application credentials were preserved.
-- No 13-case evaluation was started.
+- Final document regression: a list request and 12 download requests all returned HTTP 200. Redis recorded exactly 12 version 3 increments over 182 ms. The document list therefore did not consume download quota. The Java revocation test verified that bootstrap cannot restore a revoked token. The Java suite passed 13 tests with zero skips, and the targeted Python suite passed 26 tests.
+- The final case and admin rejection survived host restarts and the database migration. The PC stack runs 28 project containers, plus the existing separate Investigator broker.
+- No 13-case agent evaluation was started.
 
 ## Groq retry recovery
 
 - RabbitMQ delivered the first retry at 18:09:53 UTC. Groq returned another HTTP 429 with Retry-After 864 seconds. During a manual broker check I accidentally released this newer attempt before its own deadline. Groq returned 429 again at 18:10:27 UTC. The original incident stayed intact and attempt 3 was deferred until approximately 18:24:51 UTC.
 - Added an absolute UTC deadline to retry headers. The worker enforces it even when an operator moves an alert early. A real RabbitMQ private-queue probe confirmed the message returned at or after its deadline with its attempt unchanged. The targeted Python suite passed 26 tests.
-- Set up the next worker attempt with Groq `openai/gpt-oss-120b` and the same case database. No additional Enterprise IT violation was created for this retry.
+- The original alert returned to the worker after the cooldown at 18:25:40 UTC. Real Groq `openai/gpt-oss-120b` ran the Investigator and Reviewer for incident `04548f7d-f421-4643-9e6e-98559159cf91`. The dashboard reported `reviewed`, with both agents returning `needs_evidence` and zero corrections. Chrome displayed both outputs. A test administrator rejection persisted after reloading the report. No new violation or 13-case evaluation was used for the retry.
 
 ## Next Enterprise IT coverage
 

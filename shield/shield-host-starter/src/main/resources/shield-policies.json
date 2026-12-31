@@ -717,6 +717,20 @@
     "adjustable": false
   },
   {
+    "id": "DOC-LIST",
+    "version": 1,
+    "service": "document-service",
+    "action": "documents.list",
+    "label": "Document list permission",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": ["technician", "purchasing", "finance", "auditor", "company-admin"]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
     "id": "DOC-03",
     "version": 1,
     "service": "document-service",

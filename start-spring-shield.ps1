@@ -42,6 +42,7 @@ Import-ProjectEnvironment $environmentFile
 if ($GroqModel) {
     $env:INVESTIGATOR_MODEL = $GroqModel
     $env:SHIELD_REVIEWER_MODEL = $GroqModel
+    $env:SHIELD_DRAFT_MODEL = $GroqModel
 }
 if (!$env:GROQ_API_KEY) { throw 'GROQ_API_KEY is missing from agents/investigator/.env.' }
 $keytool = (Get-Command keytool.exe -ErrorAction SilentlyContinue).Source
@@ -110,6 +111,38 @@ $compose = @('compose','--project-directory',$enterprise,'-p','enterprise-it-pla
 if ($LocalSampleData) { $compose += @('-f',(Join-Path $enterprise 'compose.demo.yml')) }
 $compose += @('-f',(Join-Path $PSScriptRoot 'compose.shield.yml'))
 Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','720'))
+$shieldReady = $false
+for ($attempt = 0; $attempt -lt 90; $attempt++) {
+    try {
+        # This health probe sends no credentials. Browser and service clients validate TLS separately.
+        $homepage = Invoke-WebRequest 'https://localhost:8098/' -SkipCertificateCheck -TimeoutSec 3
+        if ($homepage.StatusCode -eq 200 -and $homepage.Content -match '<shield-app') {
+            $shieldReady = $true
+            break
+        }
+    } catch {
+        # A recreated container starts accepting HTTPS after Spring finishes initializing.
+    }
+    Start-Sleep -Seconds 1
+}
+if (!$shieldReady) { throw 'The Shield dashboard did not become ready on https://localhost:8098/.' }
+$documentReady = $false
+for ($attempt = 0; $attempt -lt 60; $attempt++) {
+    try {
+        $registration = Invoke-RestMethod 'http://localhost:8761/eureka/apps/DOCUMENT-SERVICE' `
+            -Headers @{ Accept = 'application/json' } -TimeoutSec 3
+        if ($registration.application.instance | Where-Object status -eq 'UP') {
+            $documentReady = $true
+            break
+        }
+    } catch {
+        # The service can be healthy before discovery sees its first registration.
+    }
+    Start-Sleep -Seconds 1
+}
+if (!$documentReady) { throw 'The document service did not register with Enterprise IT discovery.' }
+# Give the gateway one local registry refresh after discovery has the document service.
+Start-Sleep -Seconds 6
 $python = Join-Path $investigator '.venv/Scripts/python.exe'
 if (!(Test-Path -LiteralPath $python)) {
     Invoke-Checked python @('-m','venv',(Join-Path $investigator '.venv'))

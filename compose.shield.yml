@@ -19,6 +19,9 @@ services:
       - ../shield/data/deploy/${SHIELD_COMPANY_BUILD}.jar:/app/app.jar:ro
   api-gateway:
     build: !reset null
+    environment:
+      EUREKA_CLIENT_REGISTRYFETCHINTERVALSECONDS: 5
+      SPRING_CLOUD_LOADBALANCER_CACHE_ENABLED: "false"
     image: eclipse-temurin:21-jre
     working_dir: /app
     command: ["java", "-jar", "/app/app.jar"]
@@ -71,6 +74,7 @@ services:
       SHIELD_ADMIN_TOKEN: ${SHIELD_ADMIN_TOKEN:?Run start-spring-shield.ps1}
       SPRING_SHIELD_HOST_DOCUMENT_TOKEN: ${SHIELD_DOCUMENT_TOKEN}
       GROQ_API_KEY: ${GROQ_API_KEY:?The Investigator .env needs GROQ_API_KEY}
+      SPRING_SHIELD_HOST_GROQ_MODEL: ${SHIELD_DRAFT_MODEL:-openai/gpt-oss-20b}
       SERVER_ADDRESS: 0.0.0.0
       SERVER_SSL_KEY_STORE: file:/run/shield/identity.p12
       SERVER_SSL_KEY_STORE_PASSWORD: ${SHIELD_TLS_PASSWORD}

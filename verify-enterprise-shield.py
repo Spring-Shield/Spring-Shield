@@ -82,7 +82,10 @@ def wait_for_report(opener, token, incident, timeout):
                 require(report["incident_id"] == incident and report["review"], "Reviewed report does not match the violation")
                 print(f"Investigator outcome={report['outcome']}; Reviewer decision={report['review']['decision']}; "
                       f"corrections={report['corrections']}", flush=True)
-                print('Dashboard report ready for human decision.', flush=True)
+                if case.get('adminDecision'):
+                    print(f"Dashboard admin decision: {case['adminDecision']}", flush=True)
+                else:
+                    print('Dashboard report ready for human decision.', flush=True)
                 return
         time.sleep(3)
     raise RuntimeError(f"Dashboard review timed out for {incident}; last status={previous}")
@@ -94,10 +97,12 @@ def main():
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--incident", help="Wait for an already submitted incident without creating another violation")
     parser.add_argument("--login-only", action="store_true")
-    parser.add_argument("--revise", metavar="RULE_ID", help="Raise a published limit to 13 and verify thirteen allows")
+    parser.add_argument("--revise", metavar="RULE_ID", help="Change the limit on a published rule and verify the allowed burst")
+    parser.add_argument("--limit", type=int, choices=range(1, 33), default=13, help="New limit for --revise")
     parser.add_argument("--manual-revision", action="store_true", help="Use the existing validated rule as the revision template without calling Groq")
     parser.add_argument("--check-version", metavar="RULE_ID", help="Verify the currently published local limit of 13 without updating it")
     parser.add_argument("--redis-container", help="Capture the counter timestamps from this dedicated local Redis container")
+    parser.add_argument("--include-list", action="store_true", help="Also verify that the document list does not consume download quota")
     args = parser.parse_args()
     token = dict(line.strip().split("=", 1) for line in (ROOT / "shield/.env").read_text().splitlines()
                  if "=" in line and not line.lstrip().startswith("#"))["SHIELD_ADMIN_TOKEN"]
@@ -151,7 +156,7 @@ def main():
     require(api("capabilities/document-service").get("request_count") == "int",
             "Redis counter capability not advertised")
     print("Shield registry: document-service connected, request_count=int", flush=True)
-    limit = 13 if args.revise or args.check_version else 12
+    limit = args.limit if args.revise or args.check_version else 12
     intent = ("For documents.download, use request_count to count all authorized download attempts in a rolling "
               "one second per user and company window. Use countWhen true, windowSeconds 1, and deny exactly "
               f"when request_count > {limit}. Allow attempts 1 through {limit}.")
@@ -163,8 +168,8 @@ def main():
         if args.manual_revision:
             require(current['check']['operator'] == 'cel' and current['action'] == 'documents.download',
                     'Expected a published document download guard')
-            current['check']['value']['expression'] = 'request_count > 13'
-            result = api('drafts', {'rule': current, 'reason': 'Raise the authorized document download limit to 13.'})
+            current['check']['value']['expression'] = f'request_count > {limit}'
+            result = api('drafts', {'rule': current, 'reason': f'Set the authorized document download limit to {limit}.'})
         else:
             result = api(f'rules/{args.revise}/drafts/groq', {'version': current['version'], 'intent': intent})
     else:
@@ -189,11 +194,14 @@ def main():
     cookie = Request(download)
     cookies.add_cookie_header(cookie)
     auth = {"Cookie": cookie.get_header("Cookie")}
-    ready = threading.Barrier(13)
-    def attempt(_):
+    burst_size = limit if args.revise or args.check_version else 13
+    request_count = burst_size + int(args.include_list)
+    ready = threading.Barrier(request_count)
+    def attempt(index):
         opener = build_opener()
         ready.wait(timeout=10)
-        code, headers, _ = request(opener, download, headers=auth)
+        url = download if index < burst_size else documents + "?" + company
+        code, headers, _ = request(opener, url, headers=auth)
         return code, headers.get("X-Shield-Incident")
 
     redis = None
@@ -203,8 +211,12 @@ def main():
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         require(redis.stdout.readline().strip() == 'OK', 'Could not attach the private Redis verification monitor')
     started = time.monotonic()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=13) as pool:
-        attempts = list(pool.map(attempt, range(13)))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=request_count) as pool:
+        attempts = list(pool.map(attempt, range(request_count)))
+    if args.include_list:
+        list_code, list_incident = attempts.pop()
+        require(list_code == 200 and list_incident, f'Protected document list HTTP {list_code}')
+        print(f'Protected document list HTTP {list_code}', flush=True)
     elapsed = time.monotonic() - started
     statuses = sorted(code for code, _ in attempts)
     print(f"Enterprise IT download burst in {elapsed:.3f}s: {statuses}", flush=True)
@@ -214,12 +226,12 @@ def main():
             trace, _ = redis.communicate(timeout=23)
             key = f"shield/document-service/{session['companyId']}/{approved['id']}/{approved['version']}/{session['employeeId']}"
             timestamps = [int(number) for number in re.findall(r'"ZADD" "' + re.escape(key) + r'" "(\d+)"', trace)]
-            require(len(timestamps) == 13, f'Redis recorded {len(timestamps)} increments for this rule version instead of 13')
+            require(len(timestamps) == burst_size, f'Redis recorded {len(timestamps)} increments instead of {burst_size}')
             span = max(timestamps) - min(timestamps)
-            print(f"Redis version {approved['version']}: 13 increments in {span} ms", flush=True)
+            print(f"Redis version {approved['version']}: {burst_size} increments in {span} ms", flush=True)
             within_window = span < 1000
-        require(statuses == [200] * 13 and within_window, 'The live run did not verify all 13 allows within one Redis window')
-        print('The same running service applied the new version and allowed all 13 downloads.', flush=True)
+        require(statuses == [200] * burst_size and within_window, 'The live burst was not fully allowed within one Redis window')
+        print(f'The same running service applied the new version and allowed all {burst_size} downloads.', flush=True)
         return
     require(statuses == [200] * 12 + [403], "The expected twelve allows and one block were not observed")
     incident = next(identifier for status, identifier in attempts if status == 403)
