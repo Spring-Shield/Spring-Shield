@@ -1,0 +1,129 @@
+[
+  {
+    "id": "BUY-LIST",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.list",
+    "label": "List company purchase requests",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-REQUEST",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.create.request",
+    "label": "Create your purchase request",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-MINE",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.request.mine",
+    "label": "View your purchase requests",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-LIST-ORDERS",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.orders",
+    "label": "List company purchase orders",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing",
+        "finance"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-ORDER-ROLE",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.create-order",
+    "label": "Create company orders",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-PRICE-ROLE",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.price-order",
+    "label": "Record a purchase order price",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "BUY-PRICE-ONCE",
+    "version": 1,
+    "service": "purchasing-service",
+    "action": "purchasing.price-order",
+    "label": "Order does not already have a price",
+    "check": {
+      "field": "pricing_recorded",
+      "operator": "eq",
+      "value": false
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

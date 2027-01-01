@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import ssl
+import time
 from urllib.parse import urlencode
 from urllib.request import HTTPSHandler, HTTPCookieProcessor, build_opener
 from uuid import uuid4
@@ -210,8 +211,49 @@ def supplier():
     send_finance("PUT", approval, 204, params=params)
 
 
+def purchasing():
+    verify_application({"purchasing-service", "supplier-service", "notification-service", "finance-service",
+                        "software-access-service", "equipment-service", "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    employee, send_employee = client("alpha-technician")
+    accountant, send_finance = client("alpha-finance")
+    params = {"companyId": admin["companyId"]}
+    assert admin["companyId"] == employee["companyId"] == accountant["companyId"]
+    personal = {**params, "employeeId": employee["employeeId"]}
+    requests = "/api/purchase-requests"
+    orders = "/api/purchase-orders"
+    send_admin("GET", requests, params=params)
+    vendor = send_admin("POST", "/api/suppliers", 201, body={**params, "name": "Shield order vendor " + uuid4().hex[:8],
+        "contactEmail": "local-verification@example.com"})
+    name = "Shield purchase check " + uuid4().hex[:8]
+    request = send_employee("POST", requests, 201, body={**personal,
+        "itemName": name, "quantity": 1, "reason": "Verify the protected purchasing workflow"})
+    assert any(row["id"] == request["id"] for row in send_employee("GET", requests + "/mine", params=personal))
+    payload = {**params, "requestId": request["id"], "supplierName": vendor["name"], "agreedTotal": 10, "currency": "USD"}
+    send_admin("POST", orders, 403, body=payload)
+    send_admin("PUT", requests + "/" + request["id"] + "/decision", 204,
+        body={"reviewerId": admin["employeeId"], "outcome": "APPROVED"}, params=params)
+    order = send_admin("POST", orders, 201, body=payload)
+    send_admin("PUT", orders + "/" + order["id"] + "/pricing", 403, params=params,
+        body={"agreedTotal": 11, "currency": "USD"})
+    assert any(row["id"] == order["id"] and row["agreedTotal"] == 10
+               for row in send_finance("GET", orders, params=params))
+    assert any(row["id"] == order["id"]
+               for row in send_admin("GET", "/api/suppliers/" + vendor["id"] + "/orders", params=params))
+    send_finance("POST", "/api/invoices", 201, body={**params, "orderId": order["id"],
+        "invoiceNumber": "SHIELD-" + uuid4().hex[:10], "amount": 10, "currency": "USD"})
+    for attempt in range(10):
+        inbox = send_employee("GET", "/api/notifications", params=personal)
+        if any(row["message"] == "Your purchase request for " + name + " was approved." for row in inbox):
+            print("Purchase decision reached the protected notification inbox through RabbitMQ.", flush=True)
+            break
+        time.sleep(2)
+    else:
+        raise AssertionError("The real purchase-decision notification did not arrive")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "equipment": equipment}
+    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "purchasing": purchasing, "equipment": equipment}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()

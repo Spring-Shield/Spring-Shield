@@ -92,3 +92,10 @@
 - Finance now validates delivered state through a private per-order Boolean lookup. The lookup uses the caller's existing signed Keycloak token. Supplier resolves the actual purchase order and validates tenant and role before returning the state. No new machine header is used.
 - The Shield, integration, config-server, Supplier and Finance builds all exited 0 using the requested Maven cache. Supplier, Finance and the gateway were healthy. The application roster showed seven connected services.
 - `verify-enterprise-services.py supplier` returned 201 for supplier creation and the shipped delivery, 200 for supplier list, order list and delivery list, and a Shield 403 for an oversized receipt. The same invoice returned 403 before delivery and 204 after a valid receipt returned 201. A subsequent protected Finance list returned 200 and confirmed invoice `11af66d9-2da6-4609-8b44-67e96fa160ef` was stored as APPROVED.
+
+## Purchasing
+
+- The resolver verifies Keycloak identity and active company membership, reads the purchase request owner and status from PostgreSQL, and checks for an existing order or price before enforcement.
+- Shield, integration, config-server and Purchasing packaged successfully with the requested Maven cache. The first launcher run reached its 12-minute deadline before the gateway was ready. The launcher now waits up to 20 minutes. The retry reused the same artifacts and reached healthy status.
+- `verify-enterprise-services.py purchasing` exited 0. It checked the request and order routes, including a Shield 403 for creating an order before approval and another 403 for changing an already priced order. Request creation and eligible order creation both returned 201, and the decision returned 204.
+- Authenticated Finance and Supplier calls fetched the protected order, invoice creation returned 201, and the real decision notification arrived through RabbitMQ in the requester's protected inbox. The application registry listed eight connected services.
