@@ -143,3 +143,9 @@
 - Deployed with `./start-spring-shield.ps1 -SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b -ProtectDirectory -PreserveContainers`. Verified that 40 original project containers remain present and that Chrome reopened the Decision log with HTTP 200.
 - In Chrome, the first download of `meeting-room-camera-setup.txt` completed. The second produced one Shield case, `797a5290-431c-40d2-b4f7-267d8c545950`, under rule version 2. Both the recorded evidence and a direct Redis ZCARD read showed two requests in the 60-second window. The Groq Investigator returned `no_change`, and the model Reviewer returned `approved` with zero corrections. The browser recorded `adminDecision=approved` with HTTP 200. Approving the report left the rule at version 2.
 - Paused the test rule separately as version 3, retaining the employee, incident, report, and rule history. Kept the 13-case evaluation paused.
+
+## Beginner browser check
+
+- Keycloak logged `user_not_found` for the recent failed submissions. The usernames recorded on those failures differed from `alpha-admin`. The password in the existing demo guide matched the local fixture documentation. A fresh Chrome session returned HTTP 200 from `/session` for `alpha-admin` with the `company-admin` role. No password reset was needed.
+- Verified employee creation through the UI (HTTP 201), sign-in as the new Auditor, and the Documents screen (HTTP 200). Drafted with Groq and published one download per user per 60 seconds. The first download completed and the second produced case `a9696a1c-d1fa-446f-bde6-ddcc164296f5` with a recorded Redis count of two.
+- RabbitMQ had queued work and no Investigator consumer. Resumed the existing Groq worker. The Investigator returned `no_change` and the independent model Reviewer returned `approved` with zero corrections. Verified the report in the browser, then paused the test rule as version 2. The case remains available for human review.

@@ -31,13 +31,19 @@ On an existing protected deployment with its backing services running, repeat th
 
 Use **Service keys** in the Shield console to check connected services. The launcher configures the application token `SHIELD_APPLICATION_TOKEN` and the service tokens `SHIELD_*_TOKEN` from `shield/.env`. Keep those values on the server. Worker logs are under `agents/investigator/runtime/`. Use `-RestartWorker` with the start command to reload its configuration.
 
-## Short browser walkthrough
+## Browser walkthrough for your first test
 
-1. Sign in to Enterprise IT as `alpha-admin`. Open **Company & employees → Add an employee with a login**. Fill out the form, choose **Auditor** and a department, and click **Add employee**. Sign out, sign in as the new employee, and open **Documents**.
-2. In Shield, open **AI rule builder**, select **Groq AI**, `document-service`, and `documents.download`. Ask for two downloads per user in 60 seconds, counting every attempt and blocking when `request_count > 2`. Click **Draft with Groq**, check the preview, and click **Approve and publish**. Confirm publication.
-3. Open **Rule library**, find the new rule, and click **Edit**. Describe a change to one allowed download per user in the same 60-second window. Click **Preview revision with Groq**. Verify the preview blocks when `request_count > 1`, then click **Approve and publish** and confirm. Wait about 25 seconds for the rule to sync.
-4. In the Auditor’s **Documents** tab, click **Download** twice on the same sample document within 60 seconds. A fresh sample install includes `demo-dock-invoice.txt`. The first download should complete and the second should produce a block.
-5. In Shield, click **Decision log → Refresh**, expand the new `documents.download` block, and click **View or refresh investigation**. When the report is independently reviewed, enter a **Decision reason** and click **Approve report**. Confirm **Admin decision: approved**. To pause the test rule, edit it in **Rule library**, clear **Active**, then **Save draft → Approve and publish**.
+1. **Sign in as the sample company admin.** Open [Enterprise IT](http://localhost:8080/) and click **Sign in with Keycloak**. The sign-in form opens on `http://localhost:8180`. In **Username or email**, type `alpha-admin` with the hyphen. In **Password**, enter the shared demo password near the top of [the Enterprise IT demo guide](enterprise-it-platform/DEMO_GUIDE.md). Replace any autofilled text in both fields. Click **Sign In**. You should return to Enterprise IT and see **Company & employees**. An unrecognized username can show the same sign-in error as a wrong password.
+
+2. **Create an employee.** At [Enterprise IT](http://localhost:8080/), click **Company & employees → Add an employee with a login**. Fill in **Full name**, **Job title**, a unique **Sign-in name**, and **Email**. Choose an **Initial password** of at least 12 characters and keep it somewhere private. Select **Auditor** and a **Department**, then click **Add employee**. Look for **Employee and Keycloak login created.**
+
+3. **Sign in as the employee.** At [Enterprise IT](http://localhost:8080/), click **Sign out**, then **Sign in with Keycloak**. Enter the sign-in name and password you chose in step 2, and click **Sign In**. The employee should see **Documents**.
+
+4. **Create a rule.** Open [Shield](https://localhost:8098/). In your local `shield/.env`, find `SHIELD_ADMIN_TOKEN` and paste only the value after `=` into **Admin token**. Click **Sign in**, then **AI rule builder → Groq AI**. Select `document-service` and `documents.download`. In **When should Shield block a request?**, type `Allow one document download per user in 60 seconds. Count every attempt. Block when request_count > 1.` Click **Draft with Groq**. Check for **more than 1 attempts** and **1 minute per user** in the draft preview. Click **Approve and publish**, then **OK**. Look for the **Published** message.
+
+5. **Break the rule.** Wait at least 25 seconds after publishing. Go back to the employee tab at [Enterprise IT](http://localhost:8080/) and click **Documents**. On the same sample file, click **Download** twice within 60 seconds. The first download should finish. Shield should record one block for the second. The live test used `meeting-room-camera-setup.txt`. The committed sample dataset includes `demo-dock-invoice.txt`.
+
+6. **Read the two agents’ results.** In [Shield](https://localhost:8098/), click **Decision log → Refresh**. Expand the newest `block` row labeled `documents.download`. Click **View or refresh investigation**. If the agents are still working, wait and click that button again. Read **Investigator finding** and **Recommendation**, then **Independent review** for the second agent’s decision and reason.
 
 ### Run the one-case probe
 
