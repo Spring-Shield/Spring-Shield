@@ -3,7 +3,9 @@ package io.github.najctl.shield.host;
 import io.github.najctl.shield.engine.Distribution.Registration;
 import io.github.najctl.shield.host.RuleWorkflow.Proposal;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.najctl.shield.api.Shield.*;
 import java.time.Instant;
 import java.util.*;
@@ -106,6 +108,21 @@ final class PolicyStore {
     private <T> T read(String data, Class<T> type) {
         try { return json.readValue(data, type); }
         catch (Exception e) { throw new IllegalStateException("Cannot read Shield record", e); }
+    }
+
+    private Event readEvent(String data) {
+        try {
+            var event = json.readTree(data);
+            for (var evaluation : event.path("result").path("evaluations")) {
+                if (evaluation instanceof ObjectNode stored && !stored.has("request_count_evidence")) {
+                    // Events saved before Redis evidence have no measurement.
+                    stored.putNull("request_count_evidence");
+                }
+            }
+            return json.treeToValue(event, Event.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Cannot read Shield record", e);
+        }
     }
 
     List<Rule> current() {
@@ -241,7 +258,7 @@ final class PolicyStore {
     }
 
     Event event(String id) {
-        return db.query("select payload from ss_event where id=?", (rs,i) -> read(rs.getString(1),Event.class), id)
+        return db.query("select payload from ss_event where id=?", (rs,i) -> readEvent(rs.getString(1)), id)
             .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
@@ -255,7 +272,7 @@ final class PolicyStore {
     List<Event> events(int offset) {
         require(offset >= 0, "Invalid offset");
         return db.query("select payload from ss_event order by created desc,id limit 50 offset ?",
-            (rs,i) -> read(rs.getString(1), Event.class), offset);
+            (rs,i) -> readEvent(rs.getString(1)), offset);
     }
 
     List<ServiceKey> services() { return services(null); }

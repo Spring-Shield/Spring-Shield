@@ -1,6 +1,7 @@
 package io.github.najctl.shield.server;
 
 import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.github.najctl.shield.api.Shield.*;
 import io.github.najctl.shield.client.*;
 import java.net.URI;
@@ -13,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.*;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -21,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ShieldFlowTest {
     @Autowired TestRestTemplate rest;
     @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate db;
     @LocalServerPort int port;
     static final String ADMIN="012345678901234567890123456789ab";
 
@@ -60,7 +63,20 @@ class ShieldFlowTest {
             var events=call(ADMIN,HttpMethod.GET,"events",null).getBody();
             assertEquals(2,events.size());
             assertEquals("block",events.at("/0/result/decision").asText());
-            var exported=call(ADMIN,HttpMethod.GET,"events/"+events.at("/0/result/incidentId").asText()+"/messages",null).getBody();
+            var legacyEvent=events.get(0);
+            var legacyId=legacyEvent.at("/result/incidentId").asText();
+            for (var evaluation : legacyEvent.at("/result/evaluations")) {
+                ((ObjectNode)evaluation).remove("request_count_evidence");
+            }
+            assertEquals(1,db.update("update ss_event set payload=? where id=?",legacyEvent.toString(),legacyId));
+            var history=call(ADMIN,HttpMethod.GET,"events",null);
+            assertEquals(200,history.getStatusCode().value());
+            assertEquals(legacyId,history.getBody().at("/0/result/incidentId").asText());
+            assertTrue(history.getBody().at("/0/result/evaluations/0/request_count_evidence").isNull());
+
+            var export=call(ADMIN,HttpMethod.GET,"events/"+legacyId+"/messages",null);
+            assertEquals(200,export.getStatusCode().value());
+            var exported=export.getBody();
             assertEquals(9,exported.size());
             assertEquals("case",exported.at("/7/type").asText());
             assertEquals("alert",exported.at("/8/type").asText());
