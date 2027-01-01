@@ -5,6 +5,7 @@ import http.cookiejar
 import importlib.util
 import json
 import os
+import secrets
 import ssl
 import time
 from urllib.parse import urlencode
@@ -17,10 +18,10 @@ shared = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shared)
 
 
-def client(username):
+def client(username, password=None):
     cookies = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(secure_protocols=("http", "https", "wss")))
     opener = build_opener(HTTPCookieProcessor(cookies))
-    session = shared.login(opener, username, os.environ["ENTERPRISE_IT_TEST_PASSWORD"])
+    session = shared.login(opener, username, password or os.environ["ENTERPRISE_IT_TEST_PASSWORD"])
 
     def send(method, path, expected=200, body=None, params=None, protected=True, raw=False):
         headers = {session["csrfHeader"]: session["csrfToken"], "Content-Type": "application/json"}
@@ -274,8 +275,38 @@ def audit():
         raise AssertionError("No audit row was stored for the successful equipment mutation")
 
 
+def company():
+    verify_application({"company-employee-service", "document-service", "it-support-service", "equipment-service",
+                        "software-access-service", "finance-service", "notification-service", "supplier-service",
+                        "purchasing-service", "audit-service"})
+    admin, send = client("alpha-admin")
+    company_id = admin["companyId"]
+    params = {"companyId": company_id}
+    root = "/api/companies/" + company_id
+    assert send("GET", root + "/profile")["id"] == company_id
+    departments = send("GET", root + "/departments")
+    assert departments
+    send("GET", root + "/technicians")
+    send("GET", "/api/employees", params=params)
+    send("GET", "/api/support-tickets", params=params)
+    username = "shield.employee." + uuid4().hex[:12]
+    password = secrets.token_urlsafe(24)
+    created = send("POST", "/api/employees", 201, body={
+        **params, "departmentId": departments[0]["id"], "fullName": "Shield directory verification",
+        "jobTitle": "Local verification", "account": {"username": username, "password": password,
+            "email": username + "@example.com", "role": "employee"}})
+    employee, employee_send = client(username, password)
+    assert employee["companyId"] == company_id and employee["employeeId"] == created["id"]
+    assert "employee" in employee["roles"]
+    assert employee_send("GET", root + "/profile")["id"] == company_id
+    send("PUT", "/api/employees/" + created["id"], 204, params=params,
+         body={"fullName": "Shield directory verification", "jobTitle": "Directory verified"})
+    assert any(row["id"] == created["id"] and row["jobTitle"] == "Directory verified"
+               for row in send("GET", "/api/employees", params=params))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "purchasing": purchasing, "audit": audit, "equipment": equipment}
+    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "purchasing": purchasing, "audit": audit, "equipment": equipment, "company": company}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()

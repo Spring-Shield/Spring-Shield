@@ -1,0 +1,156 @@
+[
+  {
+    "id": "ORG-CREATE-COMPANY",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.create-company",
+    "label": "Platform administrator creates companies",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "platform-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-CREATE-EMP",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.create-employee",
+    "label": "Company administrator or HR enrolls employees",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-EDIT-ROLE",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.edit-employee",
+    "label": "Company administrator or HR edits employees",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-MOVE-ROLE",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.move-employee",
+    "label": "Company administrator or HR moves employees",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-DEACTIVATE",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.deactivate-employee",
+    "label": "Company administrator or HR deactivates employees",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-INTERNAL-ACTIVITY",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.directory-activity.internal",
+    "label": "Directory service account has activity read access",
+    "check": {
+      "field": "service_scope_granted",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-INTERNAL-COMPANY",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.directory-company.internal",
+    "label": "Directory service account has company read access",
+    "check": {
+      "field": "service_scope_granted",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-INTERNAL-EMPLOYEE",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.directory-employee.internal",
+    "label": "Directory service account has employee read access",
+    "check": {
+      "field": "service_scope_granted",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-INTERNAL-TECHNICIAN",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.directory-technician.internal",
+    "label": "Directory service account has technician read access",
+    "check": {
+      "field": "service_scope_granted",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "ORG-INTERNAL-REPORTER",
+    "version": 1,
+    "service": "company-employee-service",
+    "action": "organization.directory-reporter.internal",
+    "label": "Directory service account has reporter read access",
+    "check": {
+      "field": "service_scope_granted",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

@@ -3,6 +3,8 @@ param(
     [string]$MavenRepository = (Join-Path $env:USERPROFILE '.m2/repository'),
     [switch]$SkipBuild,
     [switch]$LocalSampleData,
+    [switch]$ProtectDirectory,
+    [switch]$PreserveContainers,
     [switch]$RestartWorker,
     [string]$GroqModel
 )
@@ -14,9 +16,38 @@ $environmentFile = Join-Path $shield '.env'
 $data = Join-Path $shield 'data'
 $tls = Join-Path $data 'tls'
 $runtime = Join-Path $investigator 'runtime'
+$directoryMarker = Join-Path $data 'directory/enabled'
+$preservedState = Join-Path $data 'directory/preserved-rollout.json'
+$preserveRollout = $PreserveContainers -or (Test-Path -LiteralPath $preservedState -PathType Leaf)
+$directoryEnabled = $ProtectDirectory -or (Test-Path -LiteralPath $directoryMarker -PathType Leaf) -or (Test-Path -LiteralPath $preservedState -PathType Leaf)
+if ($preserveRollout -and !$directoryEnabled) { throw '-PreserveContainers requires the directory protection rollout.' }
 function Invoke-Checked([string]$Command, [string[]]$Arguments) {
     & $Command @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Command failed with exit code $LASTEXITCODE." }
+}
+function Assert-DirectoryArtifact([string]$Path, [string]$Entry, [string]$NestedJar = '', [string]$Marker = '') {
+    $outer = [IO.Compression.ZipFile]::OpenRead($Path)
+    $inner = $null
+    try {
+        $source = $outer
+        if ($NestedJar) {
+            $embedded = $outer.GetEntry("BOOT-INF/lib/$NestedJar")
+            if (!$embedded) { throw "Directory rollout needs a rebuilt artifact at $Path" }
+            $inner = [IO.Compression.ZipArchive]::new($embedded.Open())
+            $source = $inner
+        }
+        $resource = $source.GetEntry($Entry)
+        if (!$resource) { throw "Directory rollout needs a rebuilt artifact at $Path" }
+        if ($Marker) {
+            $reader = [IO.StreamReader]::new($resource.Open(), [Text.Encoding]::Latin1)
+            try {
+                if (!$reader.ReadToEnd().Contains($Marker)) { throw "Directory rollout needs a rebuilt gateway at $Path" }
+            } finally { $reader.Dispose() }
+        }
+    } finally {
+        if ($inner) { $inner.Dispose() }
+        $outer.Dispose()
+    }
 }
 function Import-ProjectEnvironment([string]$File) {
     foreach ($line in Get-Content -LiteralPath $File) {
@@ -30,6 +61,7 @@ foreach ($directory in @($tls, (Join-Path $data 'live'), $runtime)) {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
 $names = 'SHIELD_ADMIN_TOKEN', 'SHIELD_APPLICATION_TOKEN', 'SHIELD_DOCUMENT_TOKEN', 'SHIELD_SUPPORT_TOKEN', 'SHIELD_EQUIPMENT_TOKEN', 'SHIELD_AUDIT_TOKEN', 'SHIELD_PURCHASING_TOKEN', 'SHIELD_SUPPLIER_TOKEN', 'SHIELD_NOTIFICATION_TOKEN', 'SHIELD_FINANCE_TOKEN', 'SHIELD_SOFTWARE_TOKEN', 'SHIELD_TLS_PASSWORD', 'SHIELD_REDIS_PASSWORD', 'SHIELD_BROKER_PASSWORD'
+if ($directoryEnabled) { $names += 'SHIELD_COMPANY_TOKEN' }
 $existingEnv = if (Test-Path -LiteralPath $environmentFile) { [IO.File]::ReadAllText($environmentFile) } else { '' }
 $auditSources = @($environmentFile, (Join-Path $enterprise '.env'), (Join-Path $investigator '.env')) |
     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
@@ -118,6 +150,16 @@ $deployment = Join-Path $data 'deploy'
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
 $buildKeys = 'SHIELD_HOST_BUILD', 'SHIELD_CONFIG_BUILD', 'SHIELD_DOCUMENT_BUILD', 'SHIELD_COMPANY_BUILD', 'SHIELD_GATEWAY_BUILD', 'SHIELD_SUPPORT_BUILD', 'SHIELD_SOFTWARE_BUILD', 'SHIELD_FINANCE_BUILD', 'SHIELD_NOTIFICATION_BUILD', 'SHIELD_SUPPLIER_BUILD', 'SHIELD_PURCHASING_BUILD', 'SHIELD_AUDIT_BUILD', 'SHIELD_EQUIPMENT_BUILD'
 for ($index = 0; $index -lt $artifacts.Count; $index++) {
+    if ($directoryEnabled) {
+        $artifact = $artifacts[$index]
+        switch ($buildKeys[$index]) {
+            'SHIELD_HOST_BUILD' { Assert-DirectoryArtifact $artifact 'shield-company-policies.json' 'shield-host-starter-1.0.0-SNAPSHOT.jar' }
+            'SHIELD_COMPANY_BUILD' { Assert-DirectoryArtifact $artifact 'BOOT-INF/classes/com/enterpriseit/company/service/CompanyContextResolver.class' }
+            'SHIELD_GATEWAY_BUILD' { Assert-DirectoryArtifact $artifact 'BOOT-INF/classes/com/enterpriseit/gateway/security/EmployeeActivity.class' -Marker 'enterprise.directory.enabled' }
+            'SHIELD_CONFIG_BUILD' { }
+            default { Assert-DirectoryArtifact $artifact 'com/enterpriseit/shield/DirectoryAuthorization.class' 'shield-integration-0.1.0-SNAPSHOT.jar' }
+        }
+    }
     $hash = (Get-FileHash -LiteralPath $artifacts[$index]).Hash
     $deployed = Join-Path $deployment "$hash.jar"
     if (!(Test-Path -LiteralPath $deployed)) { Copy-Item -LiteralPath $artifacts[$index] -Destination $deployed }
@@ -127,7 +169,24 @@ for ($index = 0; $index -lt $artifacts.Count; $index++) {
 $compose = @('compose','--project-directory',$enterprise,'-p','enterprise-it-platform','-f',(Join-Path $enterprise 'docker-compose.yml'))
 if ($LocalSampleData) { $compose += @('-f',(Join-Path $enterprise 'compose.demo.yml')) }
 $compose += @('-f',(Join-Path $PSScriptRoot 'compose.shield.yml'))
-Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','1200'))
+if ($directoryEnabled) {
+    if (!$preserveRollout) {
+        Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','1200','keycloak'))
+    }
+    & (Join-Path $PSScriptRoot 'prepare-directory-accounts.ps1') -Mode Verify
+    $accounts = [IO.File]::ReadAllText((Join-Path $data 'directory/accounts-import.json')) | ConvertFrom-Json
+    foreach ($account in $accounts.clients) {
+        $service = $account.clientId.Substring('shield-directory-'.Length)
+        $envName = 'SHIELD_DIRECTORY_' + $service.ToUpperInvariant().Replace('-', '_') + '_SECRET'
+        [Environment]::SetEnvironmentVariable($envName, $account.secret, 'Process')
+    }
+    $compose += @('-f',(Join-Path $PSScriptRoot 'compose.directory.yml'))
+}
+if ($preserveRollout) {
+    & (Join-Path $PSScriptRoot 'start-preserved-directory.ps1') -ComposeArguments $compose -StatePath $preservedState
+} else {
+    Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','1200'))
+}
 $shieldReady = $false
 for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
@@ -158,6 +217,9 @@ for ($attempt = 0; $attempt -lt 60; $attempt++) {
     Start-Sleep -Seconds 1
 }
 if (!$documentReady) { throw 'The document service did not register with Enterprise IT discovery.' }
+if ($directoryEnabled -and !(Test-Path -LiteralPath $directoryMarker -PathType Leaf)) {
+    [IO.File]::WriteAllText($directoryMarker, 'enabled')
+}
 # Give the gateway one local registry refresh after discovery has the document service.
 Start-Sleep -Seconds 6
 $python = Join-Path $investigator '.venv/Scripts/python.exe'

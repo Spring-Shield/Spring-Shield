@@ -33,6 +33,7 @@ public class ShieldHostAutoConfiguration {
         provisionService(store, environment, "supplier", "supplier-service");
         provisionService(store, environment, "purchasing", "purchasing-service");
         provisionService(store, environment, "audit", "audit-service");
+        provisionService(store, environment, "company", "company-employee-service");
         return store;
     }
 
