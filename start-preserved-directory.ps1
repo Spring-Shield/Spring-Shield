@@ -5,7 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$services = @('shield-host','company-employee-service','document-service','it-support-service',
+$services = @('investigator-worker','shield-host','company-employee-service','document-service','it-support-service',
     'equipment-service','software-access-service','finance-service','notification-service',
     'supplier-service','purchasing-service','audit-service','api-gateway')
 $resolved = docker @ComposeArguments config --format json
@@ -44,10 +44,18 @@ function Wait-DirectoryContainers([string[]]$Names) {
 }
 
 function Start-DirectoryContainers([System.Collections.IDictionary]$Names) {
+    if ($Names['investigator-worker']) {
+        Set-RolloutContainers start @($Names['investigator-worker'])
+        Wait-DirectoryContainers @($Names['investigator-worker'])
+    }
     Set-RolloutContainers start @($Names['shield-host'])
-    $applications = @($services | Where-Object { $_ -notin @('shield-host','api-gateway') } | ForEach-Object { $Names[$_] })
-    Set-RolloutContainers start $applications
-    Wait-DirectoryContainers $applications
+    $applications = @($services | Where-Object { $_ -notin @('investigator-worker','shield-host','api-gateway') } | ForEach-Object { $Names[$_] })
+    for ($index = 0; $index -lt $applications.Count; $index += 3) {
+        $last = [Math]::Min($index + 2, $applications.Count - 1)
+        $batch = @($applications[$index..$last])
+        Set-RolloutContainers start $batch
+        Wait-DirectoryContainers $batch
+    }
     Set-RolloutContainers start @($Names['api-gateway'])
     Wait-DirectoryContainers @($Names['api-gateway'])
 }
@@ -66,6 +74,11 @@ foreach ($service in $services) {
     $desired.services[$service] = $definition
 }
 
+$serviceFingerprints = [ordered]@{}
+foreach ($service in $services) {
+    $definitionJson = $desired.services[$service] | ConvertTo-Json -Depth 32 -Compress
+    $serviceFingerprints[$service] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($definitionJson)))
+}
 $serialized = $desired | ConvertTo-Json -Depth 32 -Compress
 $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($serialized)))
 $prior = if (Test-Path -LiteralPath $StatePath -PathType Leaf) {
@@ -79,15 +92,32 @@ if ($prior -and $prior.fingerprint -eq $fingerprint) {
 
 $previous = [ordered]@{}
 $replacement = [ordered]@{}
+$unchanged = [ordered]@{}
 $project = 'enterprise-it-directory-' + [Guid]::NewGuid().ToString('N').Substring(0,10)
 foreach ($service in $services) {
     $previous[$service] = if ($prior) { $prior.containers[$service] } else { "enterprise-it-platform-$service-1" }
-    if (!$previous[$service]) { throw "Could not locate the existing $service container." }
+    if ($service -eq 'investigator-worker') {
+        $candidate = $previous[$service]
+        if (!$candidate -or !(docker ps -a --filter "name=^/$candidate$" --format '{{.Names}}')) {
+            $previous.Remove($service)
+        }
+    } elseif (!$previous[$service]) { throw "Could not locate the existing $service container." }
+    if ($prior -and $prior.serviceFingerprints -and $prior.serviceFingerprints[$service] -eq $serviceFingerprints[$service]) {
+        $unchanged[$service] = $previous[$service]
+        $previous.Remove($service)
+        $desired.services.Remove($service)
+        continue
+    }
     $replacement[$service] = "$project-$service-1"
     $desired.services[$service].container_name = $replacement[$service]
 }
+if (!$replacement.Count) {
+    Start-DirectoryContainers $prior.containers
+    Write-Output "Reused protected containers from $($prior.project)."
+    return
+}
 $originalIds = @(docker inspect --format '{{.Id}}' @($previous.Values))
-if ($LASTEXITCODE -or $originalIds.Count -ne $services.Count) { throw 'The original service set is incomplete.' }
+if ($LASTEXITCODE -or $originalIds.Count -ne $previous.Count) { throw 'The original service set is incomplete.' }
 
 # The resolved configuration and its credentials stay in memory and go directly to Docker.
 $document = $desired | ConvertTo-Json -Depth 32 -Compress
@@ -97,17 +127,18 @@ if ($LASTEXITCODE) { throw 'Could not stage the protected containers. The origin
 $restore = $true
 try {
     Set-RolloutContainers stop @($previous.Values)
-    Start-DirectoryContainers $replacement
-    $receipt = @{project=$project; fingerprint=$fingerprint; containers=$replacement; retained=$previous}
+    $active = $unchanged + $replacement
+    Start-DirectoryContainers $active
+    $receipt = @{project=$project; fingerprint=$fingerprint; serviceFingerprints=$serviceFingerprints; containers=$active; retained=$previous}
     [IO.File]::WriteAllText($StatePath, ($receipt | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $restore = $false
 } finally {
     if ($restore) {
         Write-Output 'Restoring the original application containers after the unsuccessful cutover.'
         Set-RolloutContainers stop @($replacement.Values)
-        Start-DirectoryContainers $previous
+        Start-DirectoryContainers ($unchanged + $previous)
     }
 }
 $retainedIds = @(docker inspect --format '{{.Id}}' @($previous.Values))
 if ($LASTEXITCODE -or (Compare-Object $originalIds $retainedIds)) { throw 'The original containers could not all be verified by ID.' }
-Write-Output "Started $($services.Count) protected application containers and retained all $($retainedIds.Count) originals."
+Write-Output "Started $($replacement.Count) updated containers and retained all $($retainedIds.Count) originals."

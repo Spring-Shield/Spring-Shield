@@ -32,8 +32,10 @@ final class InvestigationBridge implements AutoCloseable {
 
     private void cycle() {
         try {
+            store.expireInvestigations();
             receiveReports();
-            for (String id : store.pendingInvestigations()) {
+            for (var dispatch : store.pendingInvestigations()) {
+                String id=dispatch.incident();
                 try {
                     var messages = store.export(id);
                     for (int index = 0; index < messages.size(); index++) {
@@ -41,6 +43,7 @@ final class InvestigationBridge implements AutoCloseable {
                         properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
                         properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
                         properties.setCorrelationId(id);
+                        properties.setHeader("x-shield-dispatch",dispatch.generation());
                         properties.setMessageId(id + ":" + index);
                         var receipt = new CorrelationData(id + ":" + index);
                         rabbit.send("", INPUT, new Message(json.writeValueAsBytes(messages.get(index)), properties), receipt);
@@ -48,13 +51,13 @@ final class InvestigationBridge implements AutoCloseable {
                             throw new IllegalStateException("Investigator queue did not confirm the message");
                         }
                     }
-                    store.submittedInvestigation(id);
+                    store.submittedInvestigation(dispatch);
                     LOG.info("Published investigation {}", id);
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (Exception exception) {
-                    store.deferInvestigation(id);
+                    store.deferInvestigation(dispatch);
                     LOG.warn("Investigation {} remains queued ({})", id, exception.getClass().getSimpleName());
                     break;
                 }
@@ -79,9 +82,37 @@ final class InvestigationBridge implements AutoCloseable {
                             channel.basicReject(tag,false);
                             continue;
                         }
-                        store.failInvestigation(id,envelope.path("kind").textValue());
+                        store.failInvestigation(id,0,envelope.path("kind").textValue(),envelope.path("provider_status").asInt(),envelope.path("retry_at").asLong());
                         channel.basicAck(tag,false);
                         LOG.info("Recorded investigation failure {}", id);
+                        continue;
+                    }
+                    if ("investigation_status".equals(envelope.path("type").asText())) {
+                        String id=caseId(envelope);
+                        int generation=envelope.path("dispatch").asInt(-1);
+                        int providerStatus=envelope.path("provider_status").asInt();
+                        String status=envelope.path("status").asText();
+                        if (id==null || generation<0) {
+                            channel.basicReject(tag,false);
+                            continue;
+                        }
+                        switch (status) {
+                            case "working" -> store.progressInvestigation(id,generation,null,providerStatus);
+                            case "waiting_retry" -> {
+                                long retryAt=envelope.path("retry_at").asLong();
+                                if (retryAt<=0) {
+                                    channel.basicReject(tag,false);
+                                    continue;
+                                }
+                                store.progressInvestigation(id,generation,retryAt,providerStatus);
+                            }
+                            case "failed" -> store.failInvestigation(id,generation,envelope.path("kind").asText(),providerStatus,envelope.path("retry_at").asLong());
+                            default -> {
+                                channel.basicReject(tag,false);
+                                continue;
+                            }
+                        }
+                        channel.basicAck(tag,false);
                         continue;
                     }
                     var report = envelope.path("report");

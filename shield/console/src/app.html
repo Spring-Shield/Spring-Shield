@@ -120,6 +120,7 @@
 @if(investigationId===e.result.incidentId && investigation; as item){
 <section aria-label="Investigation report">
 <h3>Investigation</h3>
+@if(investigationError){<p role="alert">{{investigationError}}</p>}
 @if(item.report; as report){
 <h4>Investigator finding</h4><p>{{report.finding}}</p>
 <h4>Recommendation</h4><p>{{report.recommendation}}</p>
@@ -134,10 +135,13 @@
 <button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('rejected')">Reject report</button>
 <p>A report decision does not publish a rule.</p>
 }
-} @else if(item.failureReason) {
-<p role="status">{{item.failureReason}}</p>
+} @else if(item.status==='failed') {
+<p role="alert">{{item.failureReason}} @if(coolingDown){Retry after {{item.retryAt|date:'medium'}}.}</p>
+<button class="primary" [disabled]="busy||coolingDown" (click)="retryInvestigation()">Retry investigation</button>
+} @else if(item.status==='waiting_retry') {
+<p role="status">{{item.failureReason}} @if(item.retryAt){Retry after {{item.retryAt|date:'medium'}}.}</p>
 } @else {
-<p>{{item.status==='pending'?'Waiting for RabbitMQ delivery.':'Waiting for Investigator and Reviewer.'}}</p>
+<p role="status">{{item.status==='pending'?'Queued for RabbitMQ delivery.':item.status==='working'?'Investigator or Reviewer is processing the case.':'Delivered to RabbitMQ. Waiting for a worker.'}}</p>
 }
 </section>
 }

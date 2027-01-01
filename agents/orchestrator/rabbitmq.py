@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import os
+from pathlib import Path
 import sqlite3
 import time
 from uuid import uuid4
@@ -17,6 +18,7 @@ FAILED_QUEUE = QUEUE + ".failed"
 RETRY_QUEUE = QUEUE + ".retry"
 RETRY_MS = 15000
 RETRY_NOT_BEFORE = "x-shield-retry-not-before-ms"
+DISPATCH = "x-shield-dispatch"
 MAX_RETRIES = 5
 DEFAULT_CASE_TIMEOUT_S = 300
 DEFAULT_BROKER = "amqp://investigator:local-demo@127.0.0.1:5673/%2F"
@@ -100,10 +102,10 @@ def publish(url, messages):
         for body, message in zip(bodies, parsed):
             cid = resolve_correlation_id(None, message)
             send(channel, pika, QUEUE, body, correlation_id=cid)
-def notify_admin(channel, pika, store, report, queues=None, correlation_id=None):
+def notify_admin(channel, pika, store, report, queues=None, correlation_id=None, resend=False):
     # Consumers deduplicate by investigation_id if we crash between confirm and mark_sent.
     key = report["investigation_id"]
-    if store.pending(key):
+    if resend or store.pending(key):
         envelope = {"type": "admin_review", "investigation_id": key, "report": report}
         if correlation_id is not None:
             envelope["correlation_id"] = correlation_id
@@ -115,7 +117,23 @@ def notify_admin(channel, pika, store, report, queues=None, correlation_id=None)
             correlation_id=correlation_id,
         )
         store.mark_sent(key)
-def dead_letter(channel, pika, tag, body, queues, headers, *, correlation_id, stage, error_type, reason, attempt):
+def send_status(channel, pika, message, headers, correlation_id, status, **details):
+    envelope = {
+        "type": "investigation_failed" if status == "failed" and DISPATCH not in headers else "investigation_status",
+        "incident_id": message["incident_id"],
+        "scope": message["scope"], "revision": message["revision"],
+        "dispatch": headers.get(DISPATCH, 0), "status": status, **details,
+    }
+    try:
+        send(channel, pika, ADMIN_QUEUE, json.dumps(envelope).encode(), correlation_id=correlation_id)
+    except Exception as error:
+        # The durable alert remains authoritative. Shield also has a response deadline.
+        log_event("status_notice_unavailable", level="ERROR", correlation_id=correlation_id,
+                  error_type=type(error).__name__)
+
+
+def dead_letter(channel, pika, tag, body, queues, headers, *, correlation_id, stage,
+                error_type, reason, attempt, provider_status=None, retry_delay_ms=None):
     failed_queue = queues.failed if queues else FAILED_QUEUE
     dlq_headers = {
         **headers,
@@ -139,16 +157,11 @@ def dead_letter(channel, pika, tag, body, queues, headers, *, correlation_id, st
         )
         channel.basic_nack(tag, requeue=False)
         return
-    if queues is None and stage == "investigate_and_review":
-        # The dedicated dashboard queue receives an explicit failure, never a fabricated review.
-        message = parse_message(body)
-        failure = {"type": "investigation_failed", "incident_id": message["incident_id"],
-                   "scope": message["scope"], "revision": message["revision"], "kind": error_type}
-        try:
-            send(channel, pika, ADMIN_QUEUE, json.dumps(failure).encode(), correlation_id=correlation_id)
-        except Exception as notice_error:
-            log_event("failure_notice_unavailable", level="ERROR", correlation_id=correlation_id,
-                      error_type=type(notice_error).__name__)
+    if queues is None and stage in ("investigate_and_review", "notify_admin"):
+        retry_at = (time.time_ns() // 1_000_000 + retry_delay_ms
+                    if provider_status == 429 and retry_delay_ms is not None else None)
+        send_status(channel, pika, parse_message(body), headers, correlation_id, "failed",
+                    kind=error_type, provider_status=provider_status, retry_at=retry_at)
     channel.basic_ack(tag)
     log_event(
         "message_dead_lettered",
@@ -193,6 +206,8 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
         msg_type = message["type"]
         if msg_type == "alert":
             stage = "investigate_and_review"
+            if queues is None and DISPATCH in headers:
+                send_status(channel, pika, message, headers, correlation_id, "working")
             report = run_case(
                 store,
                 message["scope"],
@@ -204,7 +219,8 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
                 timeout_s=case_timeout_s,
             )
             stage = "notify_admin"
-            notify_admin(channel, pika, store, report, queues, correlation_id=correlation_id)
+            notify_admin(channel, pika, store, report, queues, correlation_id=correlation_id,
+                         resend=bool(headers.get(DISPATCH)))
         elif msg_type in ("rule", "case"):
             stage = "store_input"
             store.put(message)
@@ -255,6 +271,11 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
                     attempt=attempt + 1,
                 )
                 raise
+            if queues is None and msg_type == "alert" and DISPATCH in headers:
+                send_status(channel, pika, message, headers, correlation_id, "waiting_retry",
+                            retry_at=retry_headers.get(RETRY_NOT_BEFORE,
+                                                      time.time_ns() // 1_000_000 + RETRY_MS),
+                            provider_status=getattr(error, "status", None))
             channel.basic_ack(tag)
             log_event(
                 "delivery_retry_scheduled",
@@ -271,6 +292,8 @@ def handle_delivery(channel, pika, tag, properties, body, store, chat, reviewer,
             channel, pika, tag, body, queues, headers,
             correlation_id=correlation_id, stage=stage,
             error_type=type(error).__name__, reason=error, attempt=attempt,
+            provider_status=getattr(error, "status", None),
+            retry_delay_ms=getattr(error, "retry_delay_ms", None),
         )
         return None
     channel.basic_ack(tag)
@@ -294,10 +317,18 @@ def receive_one(channel, pika, store, chat, reviewer, queues=None, case_timeout_
 def worker(url, store, chat, reviewer, once, idle_timeout=120, case_timeout_s=None):
     if case_timeout_s is None:
         case_timeout_s = float(os.environ.get("SHIELD_CASE_TIMEOUT_S", DEFAULT_CASE_TIMEOUT_S))
+    heartbeat_file = os.environ.get("SHIELD_WORKER_HEARTBEAT")
+    heartbeat = Path(heartbeat_file) if heartbeat_file else None
+    if heartbeat:
+        heartbeat.write_text("0")
     with broker(url) as (channel, pika):
+        last_heartbeat = 0.0
         log_event("worker_connected", correlation_id=resolve_correlation_id(None, None), queue=QUEUE)
         idle_deadline = time.monotonic() + idle_timeout
         while True:
+            if heartbeat and time.monotonic() - last_heartbeat >= 1:
+                heartbeat.write_text(str(time.time()))
+                last_heartbeat = time.monotonic()
             received, report = receive_one(
                 channel, pika, store, chat, reviewer, case_timeout_s=case_timeout_s
             )

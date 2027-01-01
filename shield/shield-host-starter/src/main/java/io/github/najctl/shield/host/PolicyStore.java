@@ -21,8 +21,10 @@ final class PolicyStore {
     static final String DEFAULT_APPLICATION = "enterprise-it-shield";
     record ServiceKey(String service, String issuedAt, int connectedInstances, String application) {}
     record Application(String application, String issuedAt, int services) {}
+    private static final long INVESTIGATION_WAIT_MS = 360_000;
+    record Dispatch(String incident, int generation) {}
     record Investigation(String incidentId, String status, com.fasterxml.jackson.databind.JsonNode report,
-                         String adminDecision, String adminReason, String decidedAt, String failureReason) {}
+                         String adminDecision, String adminReason, String decidedAt, String failureReason, Long retryAt) {}
     private final TransactionTemplate tx;
     private final JdbcTemplate db;
     private final ObjectMapper json;
@@ -51,6 +53,9 @@ final class PolicyStore {
               admin_reason varchar(1000), decided_at varchar(40), next_send bigint not null)
             """);
         db.execute("alter table ss_investigation add column if not exists failure_reason varchar(150)");
+        db.execute("alter table ss_investigation add column if not exists response_due bigint default 0 not null");
+        db.execute("alter table ss_investigation add column if not exists generation integer default 0 not null");
+        db.execute("alter table ss_investigation add column if not exists retry_at bigint");
         db.execute("create index if not exists ss_investigation_send on ss_investigation(status,next_send)");
         if (db.queryForObject("select count(*) from ss_policy", Long.class) == 0) {
             try (var in = getClass().getResourceAsStream("/shield-policies.json")) {
@@ -202,24 +207,38 @@ final class PolicyStore {
             db.update("insert into ss_event(id,created,payload,application) values (?,?,?,?)",d.incidentId(),now,
                 encode(new Event(service,c,d,Instant.now().toString())),owner(service));
             if (investigate) {
-                db.update("insert into ss_investigation(incident,status,next_send) values(?,?,?)",
-                    d.incidentId(),"pending",now);
+                db.update("insert into ss_investigation(incident,status,next_send,response_due) values(?,?,?,?)",
+                    d.incidentId(),"pending",now,now+INVESTIGATION_WAIT_MS);
             }
         });
     }
 
-    List<String> pendingInvestigations() {
-        return db.queryForList("select incident from ss_investigation where status='pending' and next_send<=? order by next_send limit 10",
-            String.class,System.currentTimeMillis());
+    List<Dispatch> pendingInvestigations() {
+        return db.query("select incident,generation from ss_investigation where status='pending' and next_send<=? order by next_send limit 10",
+            (rs,i)->new Dispatch(rs.getString("incident"),rs.getInt("generation")),System.currentTimeMillis());
     }
 
-    void deferInvestigation(String id) {
-        db.update("update ss_investigation set next_send=? where incident=? and status='pending'",
-            System.currentTimeMillis()+30_000,id);
+    void deferInvestigation(Dispatch dispatch) {
+        db.update("update ss_investigation set next_send=? where incident=? and generation=? and status='pending'",
+            System.currentTimeMillis()+30_000,dispatch.incident(),dispatch.generation());
     }
 
-    void submittedInvestigation(String id) {
-        db.update("update ss_investigation set status='submitted' where incident=? and status='pending'",id);
+    void submittedInvestigation(Dispatch dispatch) {
+        db.update("update ss_investigation set status='submitted',response_due=? where incident=? and generation=? and status='pending'",
+            System.currentTimeMillis()+INVESTIGATION_WAIT_MS,dispatch.incident(),dispatch.generation());
+    }
+
+    void expireInvestigations() {
+        long now=System.currentTimeMillis();
+        db.update("""
+            update ss_investigation set failure_reason=case
+                when status='pending' then 'RabbitMQ did not confirm delivery. Check the case broker and worker, then retry.'
+                else 'The worker did not return a report in time. Check the worker logs, then retry.' end,
+                status='failed',retry_at=null
+            where status in ('pending','submitted','working','waiting_retry') and report is null
+              and ((response_due>0 and response_due<=?) or
+                (response_due=0 and incident in (select id from ss_event where created<=?)))
+            """,now,now-INVESTIGATION_WAIT_MS);
     }
 
     boolean hasInvestigation(String id) {
@@ -227,22 +246,55 @@ final class PolicyStore {
     }
 
     void saveReport(String id, com.fasterxml.jackson.databind.JsonNode report) {
-        db.update("update ss_investigation set report=?, status='reviewed',failure_reason=null where incident=? and report is null",
+        db.update("update ss_investigation set report=?, status='reviewed',failure_reason=null,retry_at=null where incident=? and report is null",
             encode(report),id);
     }
 
-    void failInvestigation(String id,String kind) {
-        String reason="ProviderHTTPError".equals(kind)
-            ? "Groq did not complete the investigation. See the worker log for the provider response."
-            : "The worker could not complete the investigation. See the worker log for this incident.";
-        db.update("update ss_investigation set status='failed',failure_reason=? where incident=? and report is null",reason,id);
+    void progressInvestigation(String id,int generation,Long retryAt,int providerStatus) {
+        long now=System.currentTimeMillis();
+        String reason=retryAt==null ? null : (providerStatus==429
+            ? "Groq rate limited the request. An automatic retry is scheduled."
+            : "The worker will retry after a temporary error.");
+        db.update("""
+            update ss_investigation set status=?,response_due=?,retry_at=?,failure_reason=?
+            where incident=? and generation=? and report is null and status in ('submitted','working','waiting_retry')
+            """,retryAt==null?"working":"waiting_retry",Math.max(now,retryAt==null?now:retryAt)+INVESTIGATION_WAIT_MS,
+            retryAt,reason,id,generation);
+    }
+
+    void failInvestigation(String id,int generation,String kind,int providerStatus,long retryAt) {
+        String reason=switch(providerStatus) {
+            case 401,403 -> "Groq rejected the worker credentials. Check its Groq key and access, then retry.";
+            case 429 -> "Groq rate limits exhausted automatic retries. Retry after your Groq quota recovers.";
+            default -> "ProviderHTTPError".equals(kind)
+                ? "Groq did not complete the investigation. Check the provider response in the worker logs, then retry."
+                : "The worker failed to finish the investigation. Check its logs, then retry.";
+        };
+        db.update("update ss_investigation set status='failed',failure_reason=?,retry_at=? where incident=? and generation=? and report is null",
+            reason,retryAt>0?retryAt:null,id,generation);
+    }
+
+    Investigation retryInvestigation(String id) {
+        long now=System.currentTimeMillis();
+        if(db.update("""
+            update ss_investigation set status='pending',failure_reason=null,generation=generation+1,
+                next_send=?,response_due=?,retry_at=null where incident=? and status='failed' and report is null
+                and (retry_at is null or retry_at<=?)
+            """,now,now+INVESTIGATION_WAIT_MS,id,now)!=1) {
+            var current=investigation(id);
+            if (current.report()!=null || !"failed".equals(current.status())) return current;
+            if (current.retryAt()!=null && current.retryAt()>now)
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Wait until Groq's displayed retry time");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Investigation could not be queued");
+        }
+        return investigation(id);
     }
 
     Investigation investigation(String id) {
         return db.query("select * from ss_investigation where incident=?",(rs,i)->{
             String report=rs.getString("report");
             return new Investigation(id,rs.getString("status"),report==null?null:read(report,com.fasterxml.jackson.databind.JsonNode.class),
-                rs.getString("admin_decision"),rs.getString("admin_reason"),rs.getString("decided_at"),rs.getString("failure_reason"));
+                rs.getString("admin_decision"),rs.getString("admin_reason"),rs.getString("decided_at"),rs.getString("failure_reason"),rs.getObject("retry_at",Long.class));
         },id).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"No investigation for this decision"));
     }
 

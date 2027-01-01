@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!investigator/
+!investigator/*.py
+!investigator/requirements.txt
+!orchestrator/
+!orchestrator/*.py
+!decision-reviewer/
+!decision-reviewer/reviewer.py
+!llm-judge/
+!llm-judge/judge.py

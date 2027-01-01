@@ -255,6 +255,26 @@ services:
     depends_on:
       shield-case-broker:
         condition: service_healthy
+  investigator-worker:
+    image: ${SHIELD_WORKER_IMAGE:-spring-shield/worker:local}
+    restart: unless-stopped
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?The Investigator .env needs GROQ_API_KEY}
+      INVESTIGATOR_MODEL: ${INVESTIGATOR_MODEL:-openai/gpt-oss-120b}
+      SHIELD_REVIEWER_MODEL: ${SHIELD_REVIEWER_MODEL:-openai/gpt-oss-120b}
+      SHIELD_BROKER_PASSWORD: ${SHIELD_BROKER_PASSWORD:?Run start-spring-shield.ps1}
+      SHIELD_BROKER_HOST: shield-case-broker
+    volumes:
+      - ../agents/investigator/runtime:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time; from pathlib import Path; assert time.time() - float(Path('/tmp/shield-worker-heartbeat').read_text()) < 360"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      shield-case-broker:
+        condition: service_healthy
   shield-redis:
     image: redis:7.4-alpine
     environment:

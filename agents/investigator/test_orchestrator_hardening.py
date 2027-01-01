@@ -178,6 +178,26 @@ class RabbitMQHardeningTests(unittest.TestCase):
             mq.handle_delivery(channel, pika, 2, props, body, self.store, chat, approving_reviewer)
         self.assertEqual(channel.basic_publish.call_args_list[0].kwargs["routing_key"], mq.FAILED_QUEUE)
         self.assertEqual(pika.BasicProperties.call_args_list[0].kwargs["headers"]["x-attempts"], mq.MAX_RETRIES)
+    def test_shield_retry_notice_matches_the_durable_groq_deadline(self):
+        self._load_records()
+        channel, pika = Mock(), Mock()
+        chat = Mock(side_effect=ProviderHTTPError("groq", 429, retry_delay_ms=43_000))
+        props = SimpleNamespace(correlation_id="corr-shield", headers={mq.DISPATCH: 2})
+        with redirect_stderr(StringIO()):
+            mq.handle_delivery(channel, pika, 4, props, json.dumps(self.messages[-1]).encode(),
+                               self.store, chat, approving_reviewer)
+        working, retry, status = channel.basic_publish.call_args_list
+        self.assertEqual(json.loads(working.kwargs["body"])["status"], "working")
+        self.assertEqual(retry.kwargs["routing_key"], mq.RETRY_QUEUE + ".rate-limit")
+        delayed = pika.BasicProperties.call_args_list[1].kwargs
+        self.assertEqual(delayed["expiration"], "43000")
+        notice = json.loads(status.kwargs["body"])
+        self.assertEqual(notice["dispatch"], 2)
+        self.assertEqual(notice["status"], "waiting_retry")
+        self.assertEqual(notice["provider_status"], 429)
+        self.assertEqual(notice["retry_at"], delayed["headers"][mq.RETRY_NOT_BEFORE])
+        channel.basic_ack.assert_called_once_with(4)
+
     def test_early_rate_limit_delivery_preserves_attempt_and_never_calls_model(self):
         channel, pika, chat = Mock(), Mock(), Mock()
         deadline = mq.time.time_ns() // 1_000_000 + 90_000

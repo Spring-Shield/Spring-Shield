@@ -85,6 +85,10 @@ if ($GroqModel) {
     $env:SHIELD_DRAFT_MODEL = $GroqModel
 }
 if (!$env:GROQ_API_KEY) { throw 'GROQ_API_KEY is missing from agents/investigator/.env.' }
+$workerImage = docker build --quiet --tag spring-shield/worker:local (Join-Path $PSScriptRoot 'agents')
+if ($LASTEXITCODE -or $workerImage -notmatch '^sha256:[a-f0-9]{64}$') { throw 'The investigator worker image could not be built.' }
+$env:SHIELD_WORKER_IMAGE = 'spring-shield/worker:' + ($workerImage -replace '^sha256:','')
+Invoke-Checked docker @('tag',$workerImage,$env:SHIELD_WORKER_IMAGE)
 $keytool = (Get-Command keytool.exe -ErrorAction SilentlyContinue).Source
 if (!$keytool) {
     $javaSettings = & java '-XshowSettings:properties' '-version' 2>&1
@@ -179,16 +183,30 @@ if ($directoryEnabled) {
         [Environment]::SetEnvironmentVariable($envName, $account.secret, 'Process')
     }
     $compose += @('-f',(Join-Path $PSScriptRoot 'compose.directory.yml'))
-    if (!$preserveRollout) {
-        Invoke-Checked docker ($compose + @('up','-d','--no-recreate','--wait','--wait-timeout','1200','keycloak'))
-    }
-    & $prepareAccounts -Mode Verify
 }
+$infra = @('keycloak','config-server','discovery-service','rabbitmq','shield-case-broker','shield-redis',
+    'company-db','equipment-db','software-db','support-db','purchasing-db','supplier-db','finance-db',
+    'document-db','notification-db','audit-db')
+Invoke-Checked docker ($compose + @('up','-d','--no-recreate','--wait','--wait-timeout','1200') + $infra)
+if ($directoryEnabled) { & $prepareAccounts -Mode Verify }
+
+# Shut down only the former Windows worker for this database before Docker opens it.
+Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+    Where-Object { $_.CommandLine -like "*$investigator*" -and
+        $_.CommandLine -like '*agent.py*--database runtime/enterprise-shield.sqlite3*--provider groq worker*' } |
+    Sort-Object ProcessId -Descending |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+
 if ($preserveRollout) {
     & (Join-Path $PSScriptRoot 'start-preserved-directory.ps1') -ComposeArguments $compose -StatePath $preservedState
 } else {
-    Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','1200'))
+    Invoke-Checked docker ($compose + @('up','-d','--no-recreate','--wait','--wait-timeout','1200'))
 }
+$workerName = if ($preserveRollout) {
+    (Get-Content -LiteralPath $preservedState -Raw | ConvertFrom-Json).containers.'investigator-worker'
+} else { 'enterprise-it-platform-investigator-worker-1' }
+if ($RestartWorker) { Invoke-Checked docker @('restart',$workerName) }
+Write-Output "Investigator worker: $workerName. View logs with docker logs $workerName."
 $shieldReady = $false
 for ($attempt = 0; $attempt -lt 90; $attempt++) {
     try {
@@ -224,43 +242,6 @@ if ($directoryEnabled -and !(Test-Path -LiteralPath $directoryMarker -PathType L
 }
 # Give the gateway one local registry refresh after discovery has the document service.
 Start-Sleep -Seconds 6
-$python = Join-Path $investigator '.venv/Scripts/python.exe'
-if (!(Test-Path -LiteralPath $python)) {
-    Invoke-Checked python @('-m','venv',(Join-Path $investigator '.venv'))
-    Invoke-Checked $python @('-m','pip','install','-r',(Join-Path $investigator 'requirements.txt'))
-}
-$env:INVESTIGATOR_AMQP_URL = "amqp://shield:$env:SHIELD_BROKER_PASSWORD@127.0.0.1:5679/%2F"
-$pidPath = Join-Path $runtime 'enterprise-shield-worker.pid'
-$old = if (Test-Path -LiteralPath $pidPath) {
-    $savedId = Get-Content -LiteralPath $pidPath -TotalCount 1
-    Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$savedId)" -ErrorAction SilentlyContinue
-}
-if ($RestartWorker -and $old -and $old.CommandLine -like '*enterprise-shield.sqlite3*worker*') {
-    $children = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($old.ProcessId)" |
-        Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -like '*enterprise-shield.sqlite3*worker*' }
-    foreach ($child in $children) { Stop-Process -Id $child.ProcessId -ErrorAction SilentlyContinue }
-    Stop-Process -Id $old.ProcessId -ErrorAction SilentlyContinue
-    $old = $null
-}
-if (!$old -or $old.CommandLine -notlike '*enterprise-shield.sqlite3*worker*') {
-    $logStem = Join-Path $runtime ('enterprise-shield-worker-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
-    $process = Start-Process -FilePath $python -ArgumentList '-B agent.py --database runtime/enterprise-shield.sqlite3 --provider groq worker' `
-        -WorkingDirectory $investigator -WindowStyle Hidden -PassThru `
-        -RedirectStandardOutput "$logStem.out.log" `
-        -RedirectStandardError "$logStem.err.log"
-    Set-Content -LiteralPath $pidPath -Value $process.Id
-    $connected = $false
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        if ($process.HasExited) { throw "The agent worker exited. Check $logStem.err.log." }
-        if (Select-String -LiteralPath "$logStem.err.log" -SimpleMatch 'worker_connected' -Quiet -ErrorAction SilentlyContinue) {
-            $connected = $true
-            break
-        }
-        Start-Sleep -Seconds 1
-    }
-    if (!$connected) { throw "The agent worker did not confirm RabbitMQ readiness. Check $logStem.err.log." }
-    Write-Output "Investigator worker connected. Logs: $logStem.err.log"
-}
 Write-Output 'Enterprise IT: http://localhost:8080/'
 Write-Output 'Shield: https://localhost:8098/'
 Write-Output 'Administrator token: SHIELD_ADMIN_TOKEN in shield/.env'

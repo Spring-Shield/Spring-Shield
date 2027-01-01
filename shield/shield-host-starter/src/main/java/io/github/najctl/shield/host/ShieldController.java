@@ -149,6 +149,13 @@ final class ShieldController {
         return store.investigation(id);
     }
 
+    @PostMapping("/events/{id}/investigation/retry")
+    PolicyStore.Investigation retryInvestigation(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                                  @PathVariable String id) {
+        authorize(auth);
+        return store.retryInvestigation(id);
+    }
+
     @PostMapping("/events/{id}/investigation/decision")
     PolicyStore.Investigation decideInvestigation(@RequestHeader(value="Authorization", defaultValue="") String auth,
                                                     @PathVariable String id, @RequestBody AdminDecision decision) {

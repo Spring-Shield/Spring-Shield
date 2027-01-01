@@ -13,7 +13,7 @@ interface DraftResponse {draft:Draft|null;missing:string[]}
 interface Revision {rule:Policy; reason:string; changedAt:string}
 interface Service {service:string; issuedAt:string; connectedInstances:number}
 interface Investigation {
-  status:string; adminDecision:string|null; adminReason:string|null; failureReason:string|null;
+  status:string; adminDecision:string|null; adminReason:string|null; failureReason:string|null; retryAt:number|null;
   report:null|{finding:string; recommendation:string; review:{decision:string; reason:string}; corrections:number};
 }
 interface Result {incidentId:string; decision:string; evaluations:{rule_id:string;version:number;reason:string;result:string}[]}
@@ -200,6 +200,9 @@ class App {
     finally{this.busy=false;this.cd.markForCheck()}
   }
   load(tab=0,offset=0){this.run(async()=>{
+    if(tab!==2 || offset!==this.offset){
+      this.stopInvestigationPolling();this.investigationId='';this.investigation=undefined;
+    }
     this.menu=false;this.key='';this.draft=undefined;this.decision=undefined;
     if(tab<=1||tab===4)this.rules=await this.api('rules');
     if(tab===4)await this.inventory();
@@ -246,11 +249,46 @@ class App {
   investigation?:Investigation;
   investigationId='';
   investigationReason='';
+  investigationError='';
+  get coolingDown(){return (this.investigation?.retryAt??0)>Date.now()}
+  private investigationPoll?:number;
+  private investigationRefresh=0;
+  private stopInvestigationPolling(){
+    window.clearTimeout(this.investigationPoll);
+    this.investigationRefresh++;
+  }
+  private pollInvestigation(id:string, refresh:number){
+    if(!this.investigation || this.investigation.status==='reviewed')return;
+    if(this.investigation.status==='failed'){
+      if(this.coolingDown)this.investigationPoll=window.setTimeout(()=>this.cd.markForCheck(),
+        Math.min(this.investigation.retryAt!-Date.now()+100,2_147_483_647));
+      return;
+    }
+    this.investigationPoll=window.setTimeout(async()=>{
+      try{
+        const item=await this.api<Investigation>('events/'+id+'/investigation');
+        if(refresh!==this.investigationRefresh||!this.signed)return;
+        this.investigation=item;
+        this.pollInvestigation(id,refresh);
+      }catch{
+        if(refresh===this.investigationRefresh)this.investigationError='Could not check this investigation. Refresh to reconnect.';
+      }finally{this.cd.markForCheck()}
+    },4000);
+  }
   viewInvestigation(entry:Entry){this.run(async()=>{
-    this.investigationId=entry.result.incidentId;
-    this.investigation=undefined;
-    this.investigationReason='';
-    this.investigation=await this.api('events/'+this.investigationId+'/investigation');
+    this.stopInvestigationPolling();
+    const id=entry.result.incidentId;
+    if(this.investigationId!==id){this.investigation=undefined;this.investigationReason=''}
+    this.investigationError='';this.investigationId=id;
+    this.investigation=await this.api('events/'+id+'/investigation');
+    this.pollInvestigation(id,this.investigationRefresh);
+  })}
+  retryInvestigation(){this.run(async()=>{
+    this.stopInvestigationPolling();
+    this.investigationError='';
+    const id=this.investigationId;
+    this.investigation=await this.api('events/'+id+'/investigation/retry','POST');
+    this.pollInvestigation(id,this.investigationRefresh);
   })}
   decideReport(decision:'approved'|'rejected'){this.run(async()=>{
     this.investigation=await this.api('events/'+this.investigationId+'/investigation/decision','POST',{

@@ -4,9 +4,9 @@ Spring Shield protects the Enterprise IT services at runtime. Use the Shield con
 
 ## Install on Windows
 
-1. Start Docker Desktop in Linux-container mode. Install PowerShell 7, a JDK that can target Java 21 and includes `keytool`, Maven, Node.js with npm, and Python with `venv` and `pip`. This PC uses Maven 3.9, Node 24, and Python 3.13.
+1. Start Docker Desktop in Linux-container mode. Install PowerShell 7, a JDK that can target Java 21 and includes `keytool`, Maven, and Node.js with npm. This PC uses Maven 3.9 and Node 24. Docker supplies Python for the worker.
 2. Put the Enterprise IT checkout at `enterprise-it-platform/` inside the Spring Shield checkout. They are separate Git repositories. Use Enterprise IT commit `626e9db` or a descendant that retains the directory integration.
-3. Keep your existing `agents/investigator/.env`. For a new checkout, set `GROQ_API_KEY` in that file. The launcher builds both frontends and the Java services, installs the worker requirements in a local virtual environment on first use, and generates `shield/.env`.
+3. Keep your existing `agents/investigator/.env`. For a new checkout, set `GROQ_API_KEY` in that file. The launcher builds both frontends and the Java services, builds and starts the Docker worker, and generates `shield/.env`.
 
 ## Start
 
@@ -30,6 +30,12 @@ On an existing protected deployment with its backing services running, repeat th
 | Service discovery | [http://localhost:8761/](http://localhost:8761/) | Check Eureka service registration. |
 
 Use **Service keys** in the Shield console to check connected services. The launcher configures the application token `SHIELD_APPLICATION_TOKEN` and the service tokens `SHIELD_*_TOKEN` from `shield/.env`. Keep those values on the server. Worker logs are under `agents/investigator/runtime/`. Use `-RestartWorker` with the start command to reload its configuration.
+
+## Check the investigation worker
+
+Run `docker ps --filter name=investigator-worker` to find the active worker. Use `docker logs --tail 100 <worker-name>` to inspect its connection, provider responses and case IDs. The launcher waits for the worker to connect to the case broker. Docker restarts the worker after an unexpected exit.
+
+The decision log refreshes an open investigation automatically. If Groq returns HTTP 429, Shield displays the scheduled retry time. A case that cannot finish shows an error and a **Retry investigation** button. That button queues the saved case again.
 
 ## Browser walkthrough for your first test
 
