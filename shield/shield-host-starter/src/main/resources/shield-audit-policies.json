@@ -1,0 +1,16 @@
+[
+  {
+    "id": "AUD-ACTOR-TENANT",
+    "version": 1,
+    "service": "audit-service",
+    "action": "audit.ingest",
+    "label": "Audited employee belongs to the tenant",
+    "check": {
+      "field": "record_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

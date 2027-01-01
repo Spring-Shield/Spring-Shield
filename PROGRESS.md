@@ -99,3 +99,16 @@
 - Shield, integration, config-server and Purchasing packaged successfully with the requested Maven cache. The first launcher run reached its 12-minute deadline before the gateway was ready. The launcher now waits up to 20 minutes. The retry reused the same artifacts and reached healthy status.
 - `verify-enterprise-services.py purchasing` exited 0. It checked the request and order routes, including a Shield 403 for creating an order before approval and another 403 for changing an already priced order. Request creation and eligible order creation both returned 201, and the decision returned 204.
 - Authenticated Finance and Supplier calls fetched the protected order, invoice creation returned 201, and the real decision notification arrived through RabbitMQ in the requester's protected inbox. The application registry listed eight connected services.
+
+## Audit
+
+- Audit reads verify the Keycloak caller and active company membership. The existing audit ingestion credential authenticates the gateway before Shield evaluates the write, and the controller still checks that same credential. Shield verifies the audited employee is in the event's company. The launcher provisions a random ingestion credential only when no credential is configured.
+- Shield, integration, config-server and Audit built successfully with the requested Maven cache. All 28 project containers were running and nine services were connected under the Enterprise IT application.
+- A direct request without the Audit ingestion credential returned HTTP 403. `verify-enterprise-services.py audit` exited 0. Company-admin and auditor logins returned 200. A protected equipment mutation returned 201, and the auditor found the resulting gateway audit event with the correct employee in the protected audit list (200).
+- The live Shield dashboard still returned HTTP 200 for case `04548f7d-f421-4643-9e6e-98559159cf91` and retained the reviewed status and administrator rejection. The 13-case agent evaluation remains paused.
+
+## Company/Employee pending
+
+- Scoped Keycloak service accounts for the directory callers are approved. The current realm configuration and running container exposed no client-administrator credential. The existing offboarding account has only the realm roles `manage-users` and `query-users`. Client creation awaits access to an existing client administrator.
+- `prepare-directory-accounts.ps1` is pending with Company/Employee. Its plan runs locally. The private import was prepared and checked for ten confidential client definitions, each with the directory audience, caller-specific read permissions and a 120-second token lifetime. The import is Git-ignored and has not been submitted to Keycloak.
+- Once the accounts can issue the expected tokens, enforce their signed directory read permissions in Company/Employee and verify the gateway's activity checks, employee login and CRUD, and both synchronous and RabbitMQ-backed callers. Keep the current directory deployment active until the authenticated callers are ready.

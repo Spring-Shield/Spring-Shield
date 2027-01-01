@@ -29,8 +29,15 @@ function Import-ProjectEnvironment([string]$File) {
 foreach ($directory in @($tls, (Join-Path $data 'live'), $runtime)) {
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
 }
-$names = 'SHIELD_ADMIN_TOKEN', 'SHIELD_APPLICATION_TOKEN', 'SHIELD_DOCUMENT_TOKEN', 'SHIELD_SUPPORT_TOKEN', 'SHIELD_EQUIPMENT_TOKEN', 'SHIELD_PURCHASING_TOKEN', 'SHIELD_SUPPLIER_TOKEN', 'SHIELD_NOTIFICATION_TOKEN', 'SHIELD_FINANCE_TOKEN', 'SHIELD_SOFTWARE_TOKEN', 'SHIELD_TLS_PASSWORD', 'SHIELD_REDIS_PASSWORD', 'SHIELD_BROKER_PASSWORD'
+$names = 'SHIELD_ADMIN_TOKEN', 'SHIELD_APPLICATION_TOKEN', 'SHIELD_DOCUMENT_TOKEN', 'SHIELD_SUPPORT_TOKEN', 'SHIELD_EQUIPMENT_TOKEN', 'SHIELD_AUDIT_TOKEN', 'SHIELD_PURCHASING_TOKEN', 'SHIELD_SUPPLIER_TOKEN', 'SHIELD_NOTIFICATION_TOKEN', 'SHIELD_FINANCE_TOKEN', 'SHIELD_SOFTWARE_TOKEN', 'SHIELD_TLS_PASSWORD', 'SHIELD_REDIS_PASSWORD', 'SHIELD_BROKER_PASSWORD'
 $existingEnv = if (Test-Path -LiteralPath $environmentFile) { [IO.File]::ReadAllText($environmentFile) } else { '' }
+$auditSources = @($environmentFile, (Join-Path $enterprise '.env'), (Join-Path $investigator '.env')) |
+    Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
+$hasAuditKey = [bool]$env:AUDIT_INGEST_KEY
+if (!$hasAuditKey -and $auditSources) {
+    $hasAuditKey = Select-String -LiteralPath $auditSources -Pattern '^\s*AUDIT_INGEST_KEY\s*=\s*[^\s#]' -Quiet
+}
+if (!$hasAuditKey) { $names += 'AUDIT_INGEST_KEY' }
 $entries = foreach ($name in $names) {
     if ($existingEnv -notmatch ('(?m)^\s*' + $name + '\s*=')) {
         $secret = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
@@ -85,7 +92,7 @@ if (!$SkipBuild) {
     } finally { Pop-Location }
     Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise 'infrastructure/api-gateway/pom.xml'),'-Pangular-ui','package'))
     Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise 'shield-integration/pom.xml'),'install'))
-    foreach ($module in @('infrastructure/config-server','services/document-service','services/company-employee-service','services/it-support-service','services/software-access-service','services/finance-service','services/notification-service','services/supplier-service','services/purchasing-service','services/equipment-service')) {
+    foreach ($module in @('infrastructure/config-server','services/document-service','services/company-employee-service','services/it-support-service','services/software-access-service','services/finance-service','services/notification-service','services/supplier-service','services/purchasing-service','services/audit-service','services/equipment-service')) {
         Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $enterprise "$module/pom.xml"),'package'))
     }
 }
@@ -101,6 +108,7 @@ $artifacts = @(
     (Join-Path $enterprise 'services/notification-service/target/notification-service-0.1.0-SNAPSHOT.jar'),
     (Join-Path $enterprise 'services/supplier-service/target/supplier-service-0.1.0-SNAPSHOT.jar'),
     (Join-Path $enterprise 'services/purchasing-service/target/purchasing-service-0.1.0-SNAPSHOT.jar'),
+    (Join-Path $enterprise 'services/audit-service/target/audit-service-0.1.0-SNAPSHOT.jar'),
     (Join-Path $enterprise 'services/equipment-service/target/equipment-service-0.1.0-SNAPSHOT.jar')
 )
 foreach ($artifact in $artifacts) {
@@ -108,7 +116,7 @@ foreach ($artifact in $artifacts) {
 }
 $deployment = Join-Path $data 'deploy'
 New-Item -ItemType Directory -Path $deployment -Force | Out-Null
-$buildKeys = 'SHIELD_HOST_BUILD', 'SHIELD_CONFIG_BUILD', 'SHIELD_DOCUMENT_BUILD', 'SHIELD_COMPANY_BUILD', 'SHIELD_GATEWAY_BUILD', 'SHIELD_SUPPORT_BUILD', 'SHIELD_SOFTWARE_BUILD', 'SHIELD_FINANCE_BUILD', 'SHIELD_NOTIFICATION_BUILD', 'SHIELD_SUPPLIER_BUILD', 'SHIELD_PURCHASING_BUILD', 'SHIELD_EQUIPMENT_BUILD'
+$buildKeys = 'SHIELD_HOST_BUILD', 'SHIELD_CONFIG_BUILD', 'SHIELD_DOCUMENT_BUILD', 'SHIELD_COMPANY_BUILD', 'SHIELD_GATEWAY_BUILD', 'SHIELD_SUPPORT_BUILD', 'SHIELD_SOFTWARE_BUILD', 'SHIELD_FINANCE_BUILD', 'SHIELD_NOTIFICATION_BUILD', 'SHIELD_SUPPLIER_BUILD', 'SHIELD_PURCHASING_BUILD', 'SHIELD_AUDIT_BUILD', 'SHIELD_EQUIPMENT_BUILD'
 for ($index = 0; $index -lt $artifacts.Count; $index++) {
     $hash = (Get-FileHash -LiteralPath $artifacts[$index]).Hash
     $deployed = Join-Path $deployment "$hash.jar"

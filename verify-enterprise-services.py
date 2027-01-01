@@ -252,8 +252,30 @@ def purchasing():
         raise AssertionError("The real purchase-decision notification did not arrive")
 
 
+def audit():
+    verify_application({"audit-service", "purchasing-service", "supplier-service", "notification-service", "finance-service",
+                        "software-access-service", "equipment-service", "it-support-service", "document-service"})
+    admin, send_admin = client("alpha-admin")
+    auditor, send_auditor = client("alpha-auditor")
+    params = {"companyId": admin["companyId"]}
+    assert auditor["companyId"] == admin["companyId"]
+    path = "/api/audit-events"
+    prior = {row["id"] for row in send_auditor("GET", path, params=params)}
+    send_admin("POST", "/api/equipment", 201, body={**params,
+        "assetTag": "SHIELD-AUDIT-" + uuid4().hex[:10], "name": "Verify authenticated audit ingestion"})
+    for attempt in range(10):
+        after = send_auditor("GET", path, params=params)
+        if any(row["id"] not in prior and row["action"] == "POST_EQUIPMENT"
+               and row["actorId"] == admin["employeeId"] for row in after):
+            print("Gateway mutation audit was stored and read by the tenant auditor.", flush=True)
+            break
+        time.sleep(2)
+    else:
+        raise AssertionError("No audit row was stored for the successful equipment mutation")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "purchasing": purchasing, "equipment": equipment}
+    probes = {"support": support, "software": software, "finance": finance, "notification": notification, "supplier": supplier, "purchasing": purchasing, "audit": audit, "equipment": equipment}
     parser.add_argument("service", choices=probes)
     probes[parser.parse_args().service]()
