@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Plan', 'PrepareImport', 'Apply', 'Verify')] [string]$Mode = 'Plan')
+param([ValidateSet('Plan', 'PrepareImport', 'PrepareStartup', 'Apply', 'Verify')] [string]$Mode = 'Plan')
 
 $ErrorActionPreference = 'Stop'
 $keycloak = 'http://localhost:8180'
@@ -89,6 +89,43 @@ if ((Compare-Object @('clients', 'ifResourceExists') ($document.PSObject.Propert
     $document.ifResourceExists -ne 'SKIP' -or
     (Compare-Object ($expectedIds | Sort-Object) ($document.clients.clientId | Sort-Object))) {
     throw 'Prepared import has unexpected service accounts or an overwrite policy.'
+}
+if ($Mode -eq 'PrepareStartup') {
+    $seedPath = Join-Path $PSScriptRoot 'enterprise-it-platform/infrastructure/keycloak/enterprise-it-realm.json'
+    $seed = [IO.File]::ReadAllText($seedPath) | ConvertFrom-Json -AsHashtable
+    $usernames = @($expectedIds | ForEach-Object { "service-account-$_" })
+    if ($seed.realm -cne $realm -or
+            ($seed.clients | Where-Object { $_.clientId -in $expectedIds }) -or
+            ($seed.users | Where-Object { $_.username -in $usernames -or $_.serviceAccountClientId -in $expectedIds })) {
+        throw 'The base Enterprise IT realm does not match the directory bootstrap.'
+    }
+    foreach ($provider in $seed.components.'org.keycloak.userprofile.UserProfileProvider') {
+        $config = $provider.config
+        if (!$config.'kc.user.profile.config') { continue }
+        $config.'kc.user.profile.config' = @(foreach ($entry in $config.'kc.user.profile.config') {
+            $profile = $entry | ConvertFrom-Json -AsHashtable
+            if ($profile.unmanagedAttributePolicy -ceq 'DISABLED') {
+                # Keycloak 26.8.2 represents disabled unmanaged attributes by omitting the policy.
+                $profile.Remove('unmanagedAttributePolicy')
+                $profile | ConvertTo-Json -Depth 100 -Compress
+            } else {
+                $entry
+            }
+        })
+    }
+    $seed.clients = @($seed.clients) + @($document.clients)
+    $seed.users = @($seed.users) + @(foreach ($id in $expectedIds) {
+        @{
+            username = "service-account-$id"
+            enabled = $true
+            serviceAccountClientId = $id
+        }
+    })
+    $startupPath = Join-Path (Split-Path -Parent $importPath) 'enterprise-it-realm.json'
+    $json = $seed | ConvertTo-Json -Depth 100
+    [IO.File]::WriteAllText($startupPath, $json + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+    Write-Output "Prepared Keycloak startup realm with $($expectedIds.Count) directory service accounts."
+    return
 }
 if ($Mode -eq 'Apply') {
     $request = @{

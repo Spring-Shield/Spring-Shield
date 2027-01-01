@@ -4,6 +4,14 @@ x-directory-client: &directory-client
   ENTERPRISE_DIRECTORY_TOKEN_URI: http://keycloak:8080/realms/enterprise-it/protocol/openid-connect/token
 
 services:
+  keycloak:
+    volumes:
+      - type: bind
+        source: ../shield/data/directory/enterprise-it-realm.json
+        target: /opt/keycloak/data/import/enterprise-it-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
   shield-host:
     environment:
       SPRING_SHIELD_HOST_COMPANY_TOKEN: ${SHIELD_COMPANY_TOKEN:?Run the Shield launcher with -ProtectDirectory}

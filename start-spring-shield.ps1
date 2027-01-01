@@ -170,10 +170,8 @@ $compose = @('compose','--project-directory',$enterprise,'-p','enterprise-it-pla
 if ($LocalSampleData) { $compose += @('-f',(Join-Path $enterprise 'compose.demo.yml')) }
 $compose += @('-f',(Join-Path $PSScriptRoot 'compose.shield.yml'))
 if ($directoryEnabled) {
-    if (!$preserveRollout) {
-        Invoke-Checked docker ($compose + @('up','-d','--wait','--wait-timeout','1200','keycloak'))
-    }
-    & (Join-Path $PSScriptRoot 'prepare-directory-accounts.ps1') -Mode Verify
+    $prepareAccounts = Join-Path $PSScriptRoot 'prepare-directory-accounts.ps1'
+    & $prepareAccounts -Mode PrepareStartup
     $accounts = [IO.File]::ReadAllText((Join-Path $data 'directory/accounts-import.json')) | ConvertFrom-Json
     foreach ($account in $accounts.clients) {
         $service = $account.clientId.Substring('shield-directory-'.Length)
@@ -181,6 +179,10 @@ if ($directoryEnabled) {
         [Environment]::SetEnvironmentVariable($envName, $account.secret, 'Process')
     }
     $compose += @('-f',(Join-Path $PSScriptRoot 'compose.directory.yml'))
+    if (!$preserveRollout) {
+        Invoke-Checked docker ($compose + @('up','-d','--no-recreate','--wait','--wait-timeout','1200','keycloak'))
+    }
+    & $prepareAccounts -Mode Verify
 }
 if ($preserveRollout) {
     & (Join-Path $PSScriptRoot 'start-preserved-directory.ps1') -ComposeArguments $compose -StatePath $preservedState
