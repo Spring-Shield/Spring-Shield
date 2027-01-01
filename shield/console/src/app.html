@@ -42,9 +42,16 @@
 <header>
 <button class="mobile" aria-label="Open navigation" [attr.aria-expanded]="menu" (click)="openMenu()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <span><svg><use href="#building"/></svg>Enterprise IT <b>/</b> <em>{{pages[tab]}}</em></span>
-<button (click)="load(tab,offset)" [disabled]="busy" aria-label="Refresh"><svg [class.spin]="busy"><use href="#refresh"/></svg><em>Refresh</em></button>
+<button (click)="openIncident ? viewInvestigation(openIncident) : load(tab,offset)" [disabled]="busy" aria-label="Refresh"><svg [class.spin]="busy"><use href="#refresh"/></svg><em>Refresh</em></button>
 </header>
 <section class="workspace-content" [attr.aria-busy]="busy">
+@if(tab===2 && openIncident; as incident){
+  <shield-incident-report [entry]="incident" [item]="investigation" [messages]="incidentMessages"
+    [busy]="busy" [error]="investigationError || error" [evidenceError]="incidentEvidenceError"
+    [coolingDown]="coolingDown" [reason]="investigationReason"
+    (reasonChange)="investigationReason=$event" (close)="closeIncident()" (refresh)="viewInvestigation(incident)"
+    (retry)="retryInvestigation()" (exportEvidence)="download(incident)" (decide)="decideReport($event)" />
+} @else {
 <div class="heading"><div><h1>{{pages[tab]}}</h1>
 @if(tab===4){<p>Describe what to block. Check the draft and destination before you publish.</p>}
 @if(tab===0){<p>{{count}} active, {{rules.length-count}} paused, across {{names.length}} services.</p>}
@@ -131,56 +138,9 @@
   </summary>
   @if(e.result.decision==='block'){
   <div class="case-actions">
-    <button class="primary" [disabled]="busy" (click)="viewInvestigation(e)">{{busy&&investigationId===e.result.incidentId?'Loading investigation...':'View or refresh investigation'}}</button>
+    <button class="primary" #openReport [id]="'open-'+e.result.incidentId" [disabled]="busy" (click)="viewInvestigation(e,openReport)">Open report</button>
     <button [disabled]="busy" (click)="download(e)">Export evidence</button>
   </div>
-  }
-  @if(investigationId===e.result.incidentId && investigation; as item){
-  <section class="case-report" aria-label="Investigation report">
-    <div class="report-header">
-      <h3>Investigation</h3>
-      <span class="badge" [class.bad]="item.status==='failed'" [class.amber]="item.status==='waiting_retry'"
-            [class.gray]="item.status!=='reviewed'&&item.status!=='failed'&&item.status!=='waiting_retry'"><i></i>{{readable(item.status)}}</span>
-    </div>
-    @if(investigationError){<p role="alert">{{investigationError}}</p>}
-    @if(item.report; as report){
-    <div class="agent-reports">
-      <div>
-        <h4>Investigator finding</h4>
-        <p class="finding">{{report.finding}}</p>
-        <h4>Recommendation</h4>
-        <p>{{report.recommendation}}</p>
-      </div>
-      <div>
-        <h4>Independent review</h4>
-        <p class="review-verdict"><strong>{{readable(report.review.decision)}}</strong></p>
-        <p>{{report.review.reason}}</p>
-        <p class="smallprint">Investigator corrections: {{report.corrections}}</p>
-      </div>
-    </div>
-    <details class="report-source"><summary>Full investigation history</summary><pre>{{report|json}}</pre></details>
-    @if(item.adminDecision){
-    <p class="admin-record" role="status"><strong>Admin decision: {{item.adminDecision}}</strong><span>{{item.adminReason}}</span></p>
-    } @else {
-    <div class="admin-review">
-      <h4>Administrator decision</h4>
-      <label>Decision reason <input [(ngModel)]="investigationReason" maxlength="1000" placeholder="Explain why you approve or reject this report"></label>
-      <div class="case-actions">
-        <button class="primary" [disabled]="busy||!investigationReason.trim()" (click)="decideReport('approved')">Approve report</button>
-        <button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('rejected')">Reject report</button>
-      </div>
-      <p class="smallprint">This decision is recorded on the case. Publishing a rule is a separate action.</p>
-    </div>
-    }
-    } @else if(item.status==='failed') {
-    <p role="alert">{{item.failureReason}} @if(coolingDown){Retry after {{item.retryAt|date:'medium'}}.}</p>
-    <button class="primary" [disabled]="busy||coolingDown" (click)="retryInvestigation()">Retry investigation</button>
-    } @else if(item.status==='waiting_retry') {
-    <p class="waiting-state" role="status">{{item.failureReason}} @if(item.retryAt){Retry after {{item.retryAt|date:'medium'}}.}</p>
-    } @else {
-    <p class="working-state" role="status">{{item.status==='pending'?'Queued for RabbitMQ delivery.':item.status==='working'?'Investigator or Reviewer is processing the case.':'Delivered to RabbitMQ. Waiting for a worker.'}}</p>
-    }
-  </section>
   }
   <details class="decision-evidence"><summary>Request evidence and rule versions</summary><pre>{{e|json}}</pre></details>
   @if(e.result.decision!=='block'){<button [disabled]="busy" (click)="download(e)">Export evidence</button>}
@@ -280,4 +240,4 @@
   }
 </article>
 </div>}
-</section></main>}
+}</section></main>}

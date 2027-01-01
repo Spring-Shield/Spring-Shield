@@ -2,6 +2,7 @@ import {Component, ChangeDetectorRef, inject} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {DatePipe, JsonPipe} from '@angular/common';
 import {bootstrapApplication} from '@angular/platform-browser';
+import {IncidentReport, CaseMessage, Investigation, Entry, Result} from './incident-report';
 
 interface Guard { expression:string; countWhen:string; windowSeconds:number; inputs:Record<string,string> }
 interface Policy {
@@ -12,15 +13,8 @@ interface Draft {id:string;rule:Policy;reason:string;createdAt:string}
 interface DraftResponse {draft:Draft|null;missing:string[]}
 interface Revision {rule:Policy; reason:string; changedAt:string}
 interface Service {service:string; issuedAt:string; connectedInstances:number}
-interface Investigation {
-  status:string; adminDecision:string|null; adminReason:string|null; failureReason:string|null; retryAt:number|null;
-  report:null|{finding:string; recommendation:string; review:{decision:string; reason:string}; corrections:number};
-}
-interface Result {incidentId:string; decision:string; evaluations:{rule_id:string;version:number;reason:string;result:string}[]}
-interface Entry {service:string; recordedAt:string; context:{action:string; actor:string; company:string; facts:unknown}; result:Result}
-
 @Component({
-  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe],templateUrl:'./app.html'
+  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe,IncidentReport],templateUrl:'./app.html'
 })
 class App {
   cd=inject(ChangeDetectorRef);
@@ -201,7 +195,7 @@ class App {
   }
   load(tab=0,offset=0){this.run(async()=>{
     if(tab!==2 || offset!==this.offset){
-      this.stopInvestigationPolling();this.investigationId='';this.investigation=undefined;
+      this.clearInvestigation();
     }
     this.menu=false;this.key='';this.draft=undefined;this.decision=undefined;
     if(tab<=1||tab===4)this.rules=await this.api('rules');
@@ -249,6 +243,11 @@ class App {
   blocksOnly=false;
   get visibleEvents(){return this.blocksOnly?this.events.filter(e=>e.result.decision==='block'):this.events}
   investigation?:Investigation;
+  openIncident?:Entry;
+  incidentMessages:CaseMessage[]=[];
+  incidentEvidenceError=false;
+  private incidentScroll=0;
+  private reportTrigger?:HTMLElement;
   investigationId='';
   investigationReason='';
   investigationError='';
@@ -277,13 +276,48 @@ class App {
       }finally{this.cd.markForCheck()}
     },4000);
   }
-  viewInvestigation(entry:Entry){this.run(async()=>{
+  private clearInvestigation(){
+    this.stopInvestigationPolling();
+    this.openIncident=undefined;this.investigation=undefined;this.investigationId='';
+    this.investigationReason='';this.investigationError='';this.incidentEvidenceError=false;
+    this.incidentMessages=[];
+  }
+  closeIncident(){
+    this.clearInvestigation();
+    this.cd.detectChanges();
+    const button=this.reportTrigger?.id;
+    const restored=button?document.getElementById(button):null;
+    const row=restored?.closest('details');
+    if(row)row.open=true;
+    window.scrollTo(0,this.incidentScroll);
+    restored?.focus({preventScroll:true});
+  }
+  viewInvestigation(entry:Entry, trigger?:HTMLElement){this.run(async()=>{
     this.stopInvestigationPolling();
     const id=entry.result.incidentId;
-    if(this.investigationId!==id){this.investigation=undefined;this.investigationReason=''}
-    this.investigationError='';this.investigationId=id;
-    this.investigation=await this.api('events/'+id+'/investigation');
-    this.pollInvestigation(id,this.investigationRefresh);
+    if(this.investigationId!==id){
+      this.investigation=undefined;this.investigationReason='';this.incidentMessages=[];
+      this.incidentScroll=window.scrollY;this.reportTrigger=trigger;
+      this.openIncident=entry;this.investigationId=id;
+      this.cd.detectChanges();
+      window.scrollTo(0,0);
+      document.getElementById('incident-heading')?.focus({preventScroll:true});
+    }
+    this.investigationError='';this.incidentEvidenceError=false;
+    const generation=this.investigationRefresh;
+    const [report,evidence]=await Promise.allSettled([
+      this.api<Investigation>('events/'+id+'/investigation'),
+      this.api<CaseMessage[]>('events/'+id+'/messages'),
+    ]);
+    if(generation!==this.investigationRefresh||!this.signed)return;
+    if(report.status==='fulfilled'){
+      this.investigation=report.value;
+      this.pollInvestigation(id,generation);
+    }else{
+      this.investigationError='Could not load this report. Select Reload report to try again.';
+    }
+    if(evidence.status==='fulfilled')this.incidentMessages=evidence.value;
+    else this.incidentEvidenceError=true;
   })}
   retryInvestigation(){this.run(async()=>{
     this.stopInvestigationPolling();

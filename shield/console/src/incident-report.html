@@ -1,0 +1,106 @@
+<div class="report-toolbar">
+  <button type="button" class="back-link" (click)="close.emit()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7M8 12h13"/></svg>
+    Back to decision log
+  </button>
+</div>
+
+<article class="incident-report" aria-label="Incident report" [attr.aria-busy]="busy()">
+  <header class="incident-heading">
+    <div>
+      <h1 id="incident-heading" tabindex="-1">{{action()}} blocked</h1>
+      <p>{{service()}}</p>
+    </div>
+    <span class="decision-state" [attr.data-status]="status()">{{status()}}</span>
+  </header>
+
+  @if(error()){<p role="alert" class="report-alert">{{error()}}</p>}
+
+  <section class="report-step" aria-labelledby="incident-happened">
+    <h2 id="incident-happened">What happened</h2>
+    <dl class="incident-facts">
+      <div><dt>Who</dt><dd>{{account().name}} @if(account().note){<small>{{account().note}}</small>}</dd></div>
+      <div><dt>Action</dt><dd>{{action()}}</dd></div>
+      <div><dt>When</dt><dd><time [attr.datetime]="entry().recordedAt">{{entry().recordedAt | date:'medium'}}</time></dd></div>
+    </dl>
+  </section>
+
+  <section class="report-step" aria-labelledby="incident-why">
+    <h2 id="incident-why">Why it was blocked</h2>
+    @if(headline(); as count){
+    <p class="count-explanation"><strong>{{count.actual}} attempts</strong> in {{count.period}}. The limit was <strong>{{count.allowed}} per account</strong> in that time.</p>
+    }
+    @if(evidenceError()){<p role="alert">Could not load the exact rule details. <button type="button" (click)="refresh.emit()" [disabled]="busy()">Try again</button></p>}
+    @if(busy() && !messages().length && !evidenceError()){
+      <p role="status">Loading the rule details…</p>
+    } @else if(headline() && blockingRules().length===1){
+      <p class="matched-rule"><span>Rule</span> <strong>{{blockingRules()[0].label}}</strong></p>
+    } @else if(blockingRules().length){
+    <ul class="blocking-rules" aria-label="Rules that blocked the request">
+      @for(rule of blockingRules();track rule.id){
+        <li>
+          <strong>{{rule.label}}</strong>
+          @if(rule.count || rule.limit){
+            <span>{{rule.limitText || 'Limit unavailable'}}</span>
+            <span>{{rule.actualText || 'Count wasn’t recorded'}}</span>
+          } @else if(rule.finding) {
+            <span class="blocking-finding">{{rule.finding}}</span>
+          }
+        </li>
+      }
+    </ul>
+    } @else { <p>No named blocking rule was saved with this request.</p> }
+  </section>
+
+  <section class="report-step" aria-labelledby="incident-recommendation">
+    <h2 id="incident-recommendation">What the AI recommends</h2>
+    @if(item()?.report; as report){
+      <p class="report-prose">{{plain(report.recommendation)}}</p>
+    } @else if(item()?.status==='failed'){
+      <p class="report-alert" role="alert">{{plain(item()?.failureReason || 'The report could not finish.')}}</p>
+      @if(coolingDown()){<p>Retry after {{item()?.retryAt | date:'medium'}}.</p>}
+      <button type="button" (click)="retry.emit()" [disabled]="busy()||coolingDown()">Retry report</button>
+    } @else if(item()?.status==='waiting_retry'){
+      <p class="report-wait" role="status">The AI service is limiting requests. Shield will try again after {{item()?.retryAt | date:'medium'}}.</p>
+    } @else if(error()&&!item()){
+      <button type="button" (click)="refresh.emit()" [disabled]="busy()">Reload report</button>
+    } @else {
+      <p class="report-wait" role="status">{{busy()?'Loading the report…':'The report is being prepared. This page updates automatically.'}}</p>
+    }
+  </section>
+
+  <section class="report-step" aria-labelledby="incident-review">
+    <h2 id="incident-review">Did the reviewer agree?</h2>
+    @if(item()?.report; as report){
+      <p class="review-answer"><strong>{{reviewHeadline()}}</strong></p>
+      <p class="report-prose">{{plain(report.review.reason)}}</p>
+    } @else { <p>The reviewer’s response will appear here when it’s ready.</p> }
+  </section>
+
+  <section class="report-step decision-step" aria-labelledby="incident-decision">
+    <h2 id="incident-decision">My decision</h2>
+    @if(item()?.adminDecision){
+      <div class="recorded-decision" role="status"><strong>{{status()}}</strong>
+        @if(item()?.adminReason){<p>{{plain(item()?.adminReason || '')}}</p>}
+      </div>
+    } @else if(item()?.report) {
+      <p>Approve if you accept the report’s findings. Reject if you disagree. Your decision is saved on this incident. The rule stays as it is.</p>
+      <label for="incident-reason">Reason <small>Required for either decision</small></label>
+      <textarea id="incident-reason" rows="3" maxlength="1000" required [value]="reason()"
+        (input)="reasonChange.emit($any($event.target).value)" placeholder="Explain your decision"></textarea>
+      <div class="decision-actions">
+        <button type="button" class="primary" [disabled]="busy()||!reason().trim()" (click)="decide.emit('approved')">Approve</button>
+        <button type="button" class="reject" [disabled]="busy()||!reason().trim()" (click)="decide.emit('rejected')">Reject</button>
+      </div>
+    } @else { <p>You can decide once the AI report and its review are available.</p> }
+  </section>
+
+  <details class="incident-technical">
+    <summary>Technical details</summary>
+    <p>Original request, rule versions, counts, and AI report as recorded.</p>
+    <button type="button" [disabled]="busy()" (click)="exportEvidence.emit()">Export evidence</button>
+    @if(item()?.report; as report){<h3>Original AI report</h3><pre>{{report | json}}</pre>}
+    <h3>Original request and decision</h3><pre>{{entry() | json}}</pre>
+    @if(messages().length){<h3>Saved evidence</h3><pre>{{messages() | json}}</pre>}
+  </details>
+</article>

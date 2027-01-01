@@ -169,3 +169,11 @@ The user chose distinct light workspaces. Enterprise IT uses a violet workspace 
 - Chrome also approved the original reviewed case `f92c4493-c909-4f37-9877-261235d455fc` and verified the decision persisted after dashboard redeployment and reload.
 - Running stack: 29 project containers. Docker reported 27 healthy and zero unhealthy. Shield and Redis have no Docker health check and answered HTTP 200 and `PONG` respectively. Gateway and Keycloak answered HTTP 200, RabbitMQ returned `Ping succeeded`, and Eureka reported all ten Enterprise IT services `UP`.
 - The 13-case evaluation remains paused. No fresh installation, alternate browser engines, invalid Groq key, or prolonged RabbitMQ outage was tested in this run.
+
+## Incident report pilot for administrator approval
+
+The incident opens in a dedicated view from the existing Decision log. The five sections show the recorded activity, the blocking rule and measurements, the AI recommendation, the independent review, and the human decision. The existing read endpoints provide the exact saved rule snapshots. Original identifiers, rule definitions, request evidence and AI wording remain in Technical details. When no account name was recorded, the main view shows its recorded role when available. No authentication, rule enforcement, or existing test rule was changed.
+
+Chrome and Playwright checked a real rate-limit incident with 13 attempts in 1 second and a limit of 12, a purchase pricing incident without a request count, and a previously approved report. Verified desktop and phone layouts, both buttons requiring a reason, and Back restoring focus. No decision or retry was submitted. The agent writing prompts ask for short plain language while keeping the same evidence schema, checks, and verdict logic. Forty existing agent tests passed. The screenshot uses stored Groq reports.
+
+Wait for the user's approval of this screenshot before redesigning the Overview, Services, Rules, or Incidents list. Leave the 13-case evaluation paused.
