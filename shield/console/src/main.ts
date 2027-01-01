@@ -32,7 +32,7 @@ class App {
   readonly example='Outside working hours, block confidential downloads after 50 confidential attempts per user in 10 minutes. Count confidential attempts at all hours.';
   readonly pluginHelp:Record<string,string>={
     confidential:'Checks whether the document is confidential',
-    outside_hours:'Checks the serviceâ€™s work calendar',
+    outside_hours:'Checks the service’s work calendar',
     request_count:'Counts attempts per user in a time window'
   };
   get current():Draft|undefined{return this.pending.find(d=>d.id===this.selected)??this.pending[0]}
@@ -61,7 +61,7 @@ class App {
   }
   describe(expression:string){
     const parts=expression.split(/\s*&&\s*/);
-    const labels:Record<string,string>={confidential:'the document is confidential',outside_hours:'itâ€™s outside working hours',true:'every request'};
+    const labels:Record<string,string>={confidential:'the document is confidential',outside_hours:'it’s outside working hours',true:'every request'};
     const phrases:string[]=[];
     for(const part of parts){
       const m=/^request_count\s*(>=|>|==|<=|<)\s*(\d+)$/.exec(part);
@@ -77,7 +77,7 @@ class App {
     const {field,operator,value}=r.check;
     if(operator==='cel'){
       const guard=this.spec(r);
-      return 'Block when '+this.describe(guard.expression)+(guard.windowSeconds?' Â· '+this.interval(guard.windowSeconds)+' per user':'');
+      return 'Block when '+this.describe(guard.expression)+(guard.windowSeconds?' · '+this.interval(guard.windowSeconds)+' per user':'');
     }
     const fact=this.readable(field);
     const values=Array.isArray(value)?value.join(', '):String(value);
@@ -246,6 +246,8 @@ class App {
   revoke(name:string){if(confirm('Revoke '+name+'? Requests will stop until a new key is configured.'))this.run(async()=>{
     await this.api('services/'+name,'DELETE');this.key='';this.services=await this.api('services');
   })}
+  blocksOnly=false;
+  get visibleEvents(){return this.blocksOnly?this.events.filter(e=>e.result.decision==='block'):this.events}
   investigation?:Investigation;
   investigationId='';
   investigationReason='';

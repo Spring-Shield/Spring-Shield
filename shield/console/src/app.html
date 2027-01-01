@@ -13,12 +13,13 @@
 @if(!signed){
   <main class="login"><form (ngSubmit)="load()">
     <svg class="logo"><use href="#shield"/></svg><h1>Spring Shield</h1>
-    <p>Sign in to manage Enterprise IT policies.</p>
-    <label>Admin token<input name="token" type="password" autocomplete="current-password" [(ngModel)]="token" required></label>
-    <button class="primary" [disabled]="busy||!token">{{busy?'Signing inâ€¦':'Sign in'}}</button>
+    <p>Sign in to manage rules, check blocked requests, and review investigation reports.</p>
+    <label>Admin token<input name="token" type="password" autocomplete="current-password" [(ngModel)]="token" required><small>Use SHIELD_ADMIN_TOKEN from shield/.env.</small></label>
+    <button class="primary" [disabled]="busy||!token">{{busy?'Signing in…':'Sign in'}}</button>
     @if(error){<p role="alert">{{error}}</p>}
   </form></main>
 } @else {
+<a class="skip-workspace" href="#shield-workspace">Skip to content</a>
 @if(menu){<button class="scrim" (click)="closeMenu()" aria-label="Close navigation"></button>}
 <aside [class.expanded]="menu" (keydown.escape)="closeMenu()">
   <strong><svg class="logo"><use href="#shield"/></svg>Spring Shield</strong>
@@ -37,18 +38,24 @@
     <button aria-label="Sign out" title="Sign out" (click)="logout()"><svg viewBox="0 0 24 24"><path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/></svg></button>
   </div>
 </aside>
-<main class="workspace" [attr.inert]="menu ? true : null">
+<main id="shield-workspace" class="workspace" tabindex="-1" [attr.inert]="menu ? true : null">
 <header>
 <button class="mobile" aria-label="Open navigation" [attr.aria-expanded]="menu" (click)="openMenu()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <span><svg><use href="#building"/></svg>Enterprise IT <b>/</b> <em>{{pages[tab]}}</em></span>
 <button (click)="load(tab,offset)" [disabled]="busy" aria-label="Refresh"><svg [class.spin]="busy"><use href="#refresh"/></svg><em>Refresh</em></button>
 </header>
-<section [attr.aria-busy]="busy">
+<section class="workspace-content" [attr.aria-busy]="busy">
 <div class="heading"><div><h1>{{pages[tab]}}</h1>
-@if(tab===4){<p>Describe what to block, then review the condition before publishing.</p>}
-@if(tab===0){<p>{{count}} active Â· {{rules.length-count}} paused Â· {{names.length}} services in this policy</p>}
+@if(tab===4){<p>Describe what to block. Check the draft and destination before you publish.</p>}
+@if(tab===0){<p>{{count}} active, {{rules.length-count}} paused, across {{names.length}} services.</p>}
+@if(tab===1){<p>Check a sample request against the baseline rules. Rules with CEL run on the service.</p>}
+@if(tab===2){<p>Open a blocked request to see the rule, its evidence, and both agents' reports.</p>}
+@if(tab===3){<p>Manage service keys and see which instances are connected.</p>}
 </div>
-@if(!tab){<button class="primary" (click)="edit()"><svg><use href="#plus"/></svg>New rule</button>}
+@if(!tab){<div class="page-actions">
+  <button (click)="edit()">New manual rule</button>
+  <button class="primary" (click)="load(4)"><svg><use href="#spark"/></svg>Create with Groq</button>
+</div>}
 @if(tab===4&&pending.length){<button class="jumper" (click)="openReview()">Review drafts ({{pending.length}})</button>}
 </div>
 @if(error&&!draft){<p role="alert">{{error}}</p>}
@@ -59,9 +66,9 @@
 <select aria-label="Service" [(ngModel)]="service"><option value="">All services</option><option value="*">Shared rules</option>
 @for(n of names;track n){<option>{{n}}</option>}</select>
 <select aria-label="Status" [(ngModel)]="status"><option value="">All statuses</option><option value="active">Active</option><option value="paused">Paused</option></select></div>
-<div class="panel scroll"><table><thead><tr><th>Rule Â· {{visible.length}}</th><th>Service and action</th><th>Condition</th><th>Status</th><th></th></tr></thead>
+<div class="panel scroll"><table><thead><tr><th>Rule · {{visible.length}}</th><th>Service and action</th><th>Condition</th><th>Status</th><th></th></tr></thead>
 <tbody>@for(r of visible;track r.id){
-<tr><td><button class="link" (click)="edit(r)">{{r.label}}</button><code>{{r.id}} Â· v{{r.version}}</code></td>
+<tr><td><button class="link" (click)="edit(r)">{{r.label}}</button><code>{{r.id}} · v{{r.version}}</code></td>
 <td>{{r.service==='*'?'All services':r.service}}<code>{{r.action==='*'?'Every action':r.action}}</code></td>
 <td class="meaning">{{condition(r)}}</td>
 <td><span class="badge" [class.gray]="!r.enabled"><i></i>{{r.enabled?'Active':'Paused'}}</span></td>
@@ -72,7 +79,7 @@
 <dialog id="editor" (cancel)="closeEditor()" aria-label="Rule editor"><div class="heading"><h2>{{d.version?'Edit rule':'New rule'}}</h2><button (click)="closeEditor()">Close</button></div>
 <label>Label<input [(ngModel)]="d.label"></label>
 @if(d.check.operator==='cel'){
-<p>{{d.service}} Â· {{d.action}} Â· v{{d.version}}</p>
+<p>{{d.service}} · {{d.action}} · v{{d.version}}</p>
 <label>Block when (CEL)<textarea rows="4" [ngModel]="spec(d).expression" (ngModelChange)="changeGuard('expression',$event)"></textarea></label>
 @if(spec(d).inputs['request_count']){
 <div class="pair">
@@ -98,11 +105,10 @@
 @if(error){<p role="alert">{{error}}</p>}
 <button class="primary" [disabled]="busy||!reason.trim()" (click)="save(d)">{{d.check.operator==='cel'?'Save draft':'Publish version '+(d.version+1)}}</button>
 @if(history.length){<h3>Version history</h3>}
-@for(h of history;track h.rule.version){<details><summary>v{{h.rule.version}} Â· {{h.reason}} Â· {{h.changedAt|date:'short'}}</summary><pre>{{h.rule|json}}</pre></details>}
+@for(h of history;track h.rule.version){<details><summary>v{{h.rule.version}} · {{h.reason}} · {{h.changedAt|date:'short'}}</summary><pre>{{h.rule|json}}</pre></details>}
 </dialog>}
 }
 @if(tab===1){
-<p>Preview baseline rules. Actions with a CEL guard require a local service check and are blocked here.</p>
 <div class="pair"><article class="panel"><label>Service<input list="names" [(ngModel)]="target" (ngModelChange)="decision=undefined"></label>
 <label>Request JSON<textarea rows="19" [(ngModel)]="input" (ngModelChange)="decision=undefined"></textarea></label>
 <button class="primary" (click)="preview()">Run check</button></article>
@@ -111,45 +117,85 @@
 @for(e of result.evaluations;track $index){<div class="row"><span>{{e.rule_id||'Coverage'}} {{e.version?'v'+e.version:''}}<code>{{e.reason}}</code></span><span class="badge" [class.bad]="e.result==='block'">{{e.result}}</span></div>}
 } @else {<p>Run the check to see which rules match.</p>}</article></div>}
 @if(tab===2){
-<p>Host decisions and reported local blocks, newest first. Expand a decision to see the facts and rule versions.</p>
-<article class="panel">@for(e of events;track e.result.incidentId){
-<details><summary><span class="badge" [class.bad]="e.result.decision==='block'">{{e.result.decision}}</span> &nbsp; {{e.context.action}} Â· {{e.context.company}} Â· {{e.recordedAt|date:'medium'}}</summary>
-@if(e.result.decision==='block'){
-<button [disabled]="busy" (click)="viewInvestigation(e)">View or refresh investigation</button>
+<div class="decision-controls">
+  <label><input type="checkbox" [(ngModel)]="blocksOnly"> Show blocked requests only</label>
+  <span>{{visibleEvents.length}} on this page</span>
+</div>
+<article class="panel case-list">
+@for(e of visibleEvents;track e.result.incidentId){
+<details class="case-entry">
+  <summary>
+    <span class="badge" [class.bad]="e.result.decision==='block'"><i></i>{{e.result.decision==='block'?'Blocked':'Allowed'}}</span>
+    <span class="case-subject"><strong>{{e.context.action}}</strong><small>{{e.service}} &middot; {{e.context.company}}</small></span>
+    <time [attr.datetime]="e.recordedAt">{{e.recordedAt|date:'medium'}}</time>
+  </summary>
+  @if(e.result.decision==='block'){
+  <div class="case-actions">
+    <button class="primary" [disabled]="busy" (click)="viewInvestigation(e)">{{busy&&investigationId===e.result.incidentId?'Loading investigation...':'View or refresh investigation'}}</button>
+    <button [disabled]="busy" (click)="download(e)">Export evidence</button>
+  </div>
+  }
+  @if(investigationId===e.result.incidentId && investigation; as item){
+  <section class="case-report" aria-label="Investigation report">
+    <div class="report-header">
+      <h3>Investigation</h3>
+      <span class="badge" [class.bad]="item.status==='failed'" [class.amber]="item.status==='waiting_retry'"
+            [class.gray]="item.status!=='reviewed'&&item.status!=='failed'&&item.status!=='waiting_retry'"><i></i>{{readable(item.status)}}</span>
+    </div>
+    @if(investigationError){<p role="alert">{{investigationError}}</p>}
+    @if(item.report; as report){
+    <div class="agent-reports">
+      <div>
+        <h4>Investigator finding</h4>
+        <p class="finding">{{report.finding}}</p>
+        <h4>Recommendation</h4>
+        <p>{{report.recommendation}}</p>
+      </div>
+      <div>
+        <h4>Independent review</h4>
+        <p class="review-verdict"><strong>{{readable(report.review.decision)}}</strong></p>
+        <p>{{report.review.reason}}</p>
+        <p class="smallprint">Investigator corrections: {{report.corrections}}</p>
+      </div>
+    </div>
+    <details class="report-source"><summary>Full investigation history</summary><pre>{{report|json}}</pre></details>
+    @if(item.adminDecision){
+    <p class="admin-record" role="status"><strong>Admin decision: {{item.adminDecision}}</strong><span>{{item.adminReason}}</span></p>
+    } @else {
+    <div class="admin-review">
+      <h4>Administrator decision</h4>
+      <label>Decision reason <input [(ngModel)]="investigationReason" maxlength="1000" placeholder="Explain why you approve or reject this report"></label>
+      <div class="case-actions">
+        <button class="primary" [disabled]="busy||!investigationReason.trim()" (click)="decideReport('approved')">Approve report</button>
+        <button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('rejected')">Reject report</button>
+      </div>
+      <p class="smallprint">This decision is recorded on the case. Publishing a rule is a separate action.</p>
+    </div>
+    }
+    } @else if(item.status==='failed') {
+    <p role="alert">{{item.failureReason}} @if(coolingDown){Retry after {{item.retryAt|date:'medium'}}.}</p>
+    <button class="primary" [disabled]="busy||coolingDown" (click)="retryInvestigation()">Retry investigation</button>
+    } @else if(item.status==='waiting_retry') {
+    <p class="waiting-state" role="status">{{item.failureReason}} @if(item.retryAt){Retry after {{item.retryAt|date:'medium'}}.}</p>
+    } @else {
+    <p class="working-state" role="status">{{item.status==='pending'?'Queued for RabbitMQ delivery.':item.status==='working'?'Investigator or Reviewer is processing the case.':'Delivered to RabbitMQ. Waiting for a worker.'}}</p>
+    }
+  </section>
+  }
+  <details class="decision-evidence"><summary>Request evidence and rule versions</summary><pre>{{e|json}}</pre></details>
+  @if(e.result.decision!=='block'){<button [disabled]="busy" (click)="download(e)">Export evidence</button>}
+</details>
+} @empty {
+<p class="empty-list">{{blocksOnly?'No blocked requests on this page. Turn off the filter to see the other decisions.':'No requests on this page. Decisions appear when connected services report them.'}}</p>
 }
-@if(investigationId===e.result.incidentId && investigation; as item){
-<section aria-label="Investigation report">
-<h3>Investigation</h3>
-@if(investigationError){<p role="alert">{{investigationError}}</p>}
-@if(item.report; as report){
-<h4>Investigator finding</h4><p>{{report.finding}}</p>
-<h4>Recommendation</h4><p>{{report.recommendation}}</p>
-<h4>Independent review</h4><p>{{report.review.decision}} · {{report.review.reason}}</p>
-<p>Investigator corrections: {{report.corrections}}</p>
-<details><summary>Full investigation history</summary><pre>{{report|json}}</pre></details>
-@if(item.adminDecision){
-<p>Admin decision: {{item.adminDecision}} · {{item.adminReason}}</p>
-} @else {
-<label>Decision reason <input [(ngModel)]="investigationReason" maxlength="1000"></label>
-<button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('approved')">Approve report</button>
-<button [disabled]="busy||!investigationReason.trim()" (click)="decideReport('rejected')">Reject report</button>
-<p>A report decision does not publish a rule.</p>
-}
-} @else if(item.status==='failed') {
-<p role="alert">{{item.failureReason}} @if(coolingDown){Retry after {{item.retryAt|date:'medium'}}.}</p>
-<button class="primary" [disabled]="busy||coolingDown" (click)="retryInvestigation()">Retry investigation</button>
-} @else if(item.status==='waiting_retry') {
-<p role="status">{{item.failureReason}} @if(item.retryAt){Retry after {{item.retryAt|date:'medium'}}.}</p>
-} @else {
-<p role="status">{{item.status==='pending'?'Queued for RabbitMQ delivery.':item.status==='working'?'Investigator or Reviewer is processing the case.':'Delivered to RabbitMQ. Waiting for a worker.'}}</p>
-}
-</section>
-}
-<button (click)="download(e)">Export for Investigator</button><pre>{{e|json}}</pre></details>
-} @empty {<p>No decisions on this page. Local services report blocked requests by default.</p>}
-<button [disabled]="!offset" (click)="load(2,offset-50)">Previous</button> <button [disabled]="events.length!==50" (click)="load(2,offset+50)">Next</button></article>}
+<div class="case-pagination">
+  <button [disabled]="!offset||busy" (click)="load(2,offset-50)">Previous</button>
+  <span>Page {{offset/50+1}}</span>
+  <button [disabled]="events.length!==50||busy" (click)="load(2,offset+50)">Next</button>
+</div>
+</article>}
 @if(tab===3){
-<p>Each key identifies one service. Keep it on the service server.</p>
+<p class="section-note">Keep each key on its service server.</p>
 <article class="panel"><div class="filters"><input list="names" placeholder="Service name" aria-label="Service name" [(ngModel)]="name">
 <button class="primary" [disabled]="!name||busy" (click)="issue()">Issue key</button></div>
 @if(key){<p>Copy now. You cannot view this key again.</p><pre>{{key}}</pre><button (click)="copyKey()">{{copied?'Copied':'Copy key'}}</button> <button (click)="key=''">Hide key</button>}
@@ -190,7 +236,7 @@
       <p class="hint">Groq receives your description, action and plugin names and types. Leave out private data.</p>
     }
   </fieldset>
-  @if(missing.length){<p role="alert">Draft paused. Check whatâ€™s missing or clarify your request. {{missing.join(', ')}}</p>}
+  @if(missing.length){<p role="alert">Draft paused. Check what’s missing or clarify your request. {{missing.join(', ')}}</p>}
   <div class="plugins">
     <h3><svg><use href="#plug"/></svg>Available plugins <span>{{plugins.length}}</span></h3>
     @for(item of plugins;track item[0]){
@@ -206,7 +252,7 @@
   </div>
   @if(pending.length>1){
     <label>Choose a draft<select [ngModel]="current?.id" (ngModelChange)="selected=$event">
-    @for(d of pending;track d.id){<option [value]="d.id">{{d.rule.service}} Â· {{d.rule.label}} Â· v{{d.rule.version+1}} Â· {{d.createdAt|date:'short'}}</option>}
+    @for(d of pending;track d.id){<option [value]="d.id">{{d.rule.service}} · {{d.rule.label}} · v{{d.rule.version+1}} · {{d.createdAt|date:'short'}}</option>}
     </select></label>
   }
   @if(current;as item){
