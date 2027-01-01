@@ -161,7 +161,7 @@ final class PolicyStore {
                 && e.reason()!=null && e.reason().length()<=256,"Bad evaluation");
             decisive|=e.decisive();
             if(e.rule_id()==null) {
-                require(e.decisive() && e.version()==0,"Invalid coverage result");
+                require(e.decisive() && e.version()==0 && e.request_count_evidence()==null,"Invalid coverage result");
                 continue;
             }
             var versions=db.query("select payload from ss_policy where id=? and rev=?",
@@ -171,6 +171,13 @@ final class PolicyStore {
             require(r.enabled() && (service.equals(r.service()) || "*".equals(r.service())) &&
                 ("*".equals(r.action()) || c.action().equals(r.action()) ||
                  (r.action().startsWith("*.") && c.action().endsWith(r.action().substring(1)))), "Rule outside service scope");
+            var count = e.request_count_evidence();
+            if (count != null) {
+                var definition = r.check().value();
+                require("cel".equals(r.check().operator()) && definition.path("inputs").path("request_count").asText().equals("int")
+                    && count.request_count() > 0 && count.window_seconds() == definition.path("windowSeconds").asInt(),
+                    "Invalid request count evidence for this rule version");
+            }
         }
         require(decisive,"No blocking evaluation");
         tx.executeWithoutResult(status -> {

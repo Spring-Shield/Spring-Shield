@@ -45,7 +45,9 @@ class LocalPoliciesTest {
         var calls=new AtomicLong();
         var engine=engine(counter(calls),calendar("2026-06-01T17:00:00Z"));
         var ordinary=new Context("company","actor",base.action(),Map.of("owner",json.valueToTree(true),"confidential",json.valueToTree(false)));
-        assertEquals("allow",engine.check(ordinary).decision());
+        var excluded = engine.check(ordinary);
+        assertEquals("allow",excluded.decision());
+        assertNull(excluded.evaluations().getLast().request_count_evidence());
         assertEquals("block",engine.check(new Context("company","actor","unmapped",ctx.facts())).decision());
         assertEquals("block",engine.check(new Context("company","actor",base.action(),Map.of())).decision());
         assertEquals(0,calls.get());
@@ -53,6 +55,7 @@ class LocalPoliciesTest {
         var denied=engine.check(ctx);
         assertEquals("block",denied.decision());
         assertTrue(denied.evaluations().getLast().decisive());
+        assertEquals(new RequestCount(51, 600), denied.evaluations().getLast().request_count_evidence());
         assertEquals("allow",engine(counter(calls),calendar("2026-06-01T09:00:00Z")).check(ctx).decision());
         assertEquals("block",engine(counter(calls),calendar("2026-06-06T12:00:00Z")).check(ctx).decision());
     }

@@ -1,7 +1,5 @@
 package io.github.najctl.shield.host;
 
-import io.github.najctl.shield.engine.PolicyEngine;
-
 import io.github.najctl.shield.api.Shield.*;
 import java.util.*;
 import static io.github.najctl.shield.engine.PolicyEngine.require;
@@ -26,10 +24,19 @@ final class InvestigatorExport {
                 "editable",r.adjustable()? List.of("limit") : List.of());
             messages.add(Map.of("schema_version",2,"type","rule","scope",scope,"rule",rule));
         }
+        var evidence = new ArrayList<Map<String, Object>>();
+        evidence.add(Map.of("id", "observed-facts", "data", c.facts()));
+        var counts = evaluations.stream().filter(e -> e.request_count_evidence() != null).map(e -> {
+            RequestCount count = e.request_count_evidence();
+            return Map.of("rule_id", e.rule_id(), "version", e.version(), "request_count", count.request_count(),
+                "window_seconds", count.window_seconds(), "decisive", e.decisive());
+        }).toList();
+        if (!counts.isEmpty())
+            evidence.add(Map.of("id", "request-count", "data", Map.of("measurements", counts)));
         var record = Map.of("id",d.incidentId(),"revision",1,"service",event.service(),"action",c.action(),
             "decision",d.decision(),"summary",evaluations.size()==d.evaluations().size()
                 ? "Shield evaluated " + c.action() : "No active service rule covers " + c.action(),
-            "evaluations",evaluations,"evidence",List.of(Map.of("id","observed-facts","data",c.facts())));
+            "evaluations",evaluations,"evidence",evidence);
         messages.add(Map.of("schema_version",2,"type","case","scope",scope,"case",record));
         messages.add(Map.of("schema_version",2,"type","alert","scope",scope,"incident_id",d.incidentId(),"revision",1));
         return messages;

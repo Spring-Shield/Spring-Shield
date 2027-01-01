@@ -89,12 +89,14 @@ public record CelPolicy(Map<String,String> inputs, int windowSeconds,
             if (!valid) throw new IllegalStateException("Invalid plugin output");
             facts.put(entry.getKey(),value);
         }
+        Long observedCount = null;
         if (countWhen!=null) {
             boolean applicable=(Boolean)countWhen.eval(facts);
             Object count=applicable?plugins.get(COUNT).read(context,rule,windowSeconds):0L;
             if (!(count instanceof Long n) || n<0 || (applicable && n==0)) throw new IllegalStateException("Bad count");
-            facts.put(COUNT,count);
+            facts.put(COUNT, count);
+            if (applicable) observedCount = n;
         }
-        return new Result((Boolean)deny.eval(facts), (Long)facts.get(COUNT));
+        return new Result((Boolean)deny.eval(facts), observedCount);
     }
 }
