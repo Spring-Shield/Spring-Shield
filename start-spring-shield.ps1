@@ -125,7 +125,9 @@ if (!$SkipBuild) {
         if (!(Test-Path 'node_modules/@angular/cli')) { Invoke-Checked npm.cmd @('ci') }
         Invoke-Checked npm.cmd @('run','build')
     } finally { Pop-Location }
-    $mavenOptions = @("-Dmaven.repo.local=$MavenRepository",'-B','-ntp','-DskipTests','-Dmaven.jar.forceCreation=true')
+    # Stable archive timestamps let unchanged deployments reuse their existing JARs.
+    $mavenOptions = @("-Dmaven.repo.local=$MavenRepository",'-B','-ntp','-DskipTests','-Dmaven.jar.forceCreation=true',
+        '-Dproject.build.outputTimestamp=2000-01-01T00:00:00Z')
     Invoke-Checked mvn ($mavenOptions + @('-f',(Join-Path $shield 'pom.xml'),'install'))
     $frontend=Join-Path $enterprise 'frontend'
     Push-Location $frontend

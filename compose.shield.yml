@@ -257,7 +257,8 @@ services:
         condition: service_healthy
   investigator-worker:
     image: ${SHIELD_WORKER_IMAGE:-spring-shield/worker:local}
-    restart: unless-stopped
+    # Compose starts the broker first. Do not autostart this worker on its own.
+    restart: "on-failure:3"
     environment:
       GROQ_API_KEY: ${GROQ_API_KEY:?The Investigator .env needs GROQ_API_KEY}
       INVESTIGATOR_MODEL: ${INVESTIGATOR_MODEL:-openai/gpt-oss-120b}
