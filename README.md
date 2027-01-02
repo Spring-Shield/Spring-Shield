@@ -5,7 +5,7 @@ Spring Shield protects the Enterprise IT services at runtime. Use the Shield con
 ## Install on Windows
 
 1. Start Docker Desktop in Linux-container mode. Install PowerShell 7, a JDK that can target Java 21 and includes `keytool`, Maven, and Node.js with npm. This PC uses Maven 3.9 and Node 24. Docker supplies Python for the worker.
-2. Put the Enterprise IT checkout at `enterprise-it-platform/` inside the Spring Shield checkout. They are separate Git repositories. Use Enterprise IT commit `626e9db` or a descendant that retains the directory integration.
+2. If you received the combined ZIP, extract it and keep both projects in place. For a GitHub checkout, put [the Enterprise IT branch](https://github.com/spring-shield-team/enterprise-it-platform/tree/codex/enterprise-it-mvp) at `enterprise-it-platform/` inside the Spring Shield checkout. See [the Windows handoff guide](INSTALLATION-AMI.md) for the two clone commands and first start.
 3. Keep your existing `agents/investigator/.env`. For a new checkout, set `GROQ_API_KEY` in that file. The launcher builds both frontends and the Java services, builds and starts the Docker worker, and generates `shield/.env`.
 
 ## Start
@@ -24,7 +24,7 @@ On an existing protected deployment with its backing services running, repeat th
 
 | Open | URL | Sign-in or use |
 | --- | --- | --- |
-| Enterprise IT | [http://localhost:8080/](http://localhost:8080/) | **Sign in with Keycloak**. With sample data, use `alpha-admin` and the password in the [Enterprise IT demo guide](enterprise-it-platform/DEMO_GUIDE.md). |
+| Enterprise IT | [http://localhost:8080/](http://localhost:8080/) | **Sign in with Keycloak**. With sample data, use `leila.amrani` and the password in the [Enterprise IT demo guide](enterprise-it-platform/DEMO_GUIDE.md). |
 | Shield console | [https://localhost:8098/](https://localhost:8098/) | Paste `SHIELD_ADMIN_TOKEN` from `shield/.env`. For local HTTPS, configure browser trust using the project certificate at `shield/data/tls/localhost.pem`. |
 | Keycloak | [http://localhost:8180/](http://localhost:8180/) | Enterprise IT realm and sign-in. |
 | Service discovery | [http://localhost:8761/](http://localhost:8761/) | Check Eureka service registration. |
@@ -39,7 +39,7 @@ The decision log refreshes an open investigation automatically. If Groq returns 
 
 ## Browser walkthrough for your first test
 
-1. **Sign in as the sample company admin.** Open [Enterprise IT](http://localhost:8080/) and click **Sign in with Keycloak**. The sign-in form opens on `http://localhost:8180`. In **Username or email**, type `alpha-admin` with the hyphen. In **Password**, enter the shared demo password near the top of [the Enterprise IT demo guide](enterprise-it-platform/DEMO_GUIDE.md). Replace any autofilled text in both fields. Click **Sign In**. You should return to Enterprise IT and see **Company & employees**. An unrecognized username can show the same sign-in error as a wrong password.
+1. **Sign in as the sample company admin.** Open [Enterprise IT](http://localhost:8080/) and click **Sign in with Keycloak**. The sign-in form opens on `http://localhost:8180`. In **Username or email**, type `leila.amrani`. In **Password**, enter the shared demo password near the top of [the Enterprise IT demo guide](enterprise-it-platform/DEMO_GUIDE.md). Replace any autofilled text in both fields. Click **Sign In**. You should return to Enterprise IT and see **Company & employees**. An unrecognized username can show the same sign-in error as a wrong password.
 
 2. **Create an employee.** At [Enterprise IT](http://localhost:8080/), click **Company & employees → Add an employee with a login**. Fill in **Full name**, **Job title**, a unique **Sign-in name**, and **Email**. Choose an **Initial password** of at least 12 characters and keep it somewhere private. Select **Auditor** and a **Department**, then click **Add employee**. Look for **Employee and Keycloak login created.**
 
@@ -47,9 +47,9 @@ The decision log refreshes an open investigation automatically. If Groq returns 
 
 4. **Create a rule.** Open [Shield](https://localhost:8098/). In your local `shield/.env`, find `SHIELD_ADMIN_TOKEN` and paste only the value after `=` into **Admin token**. Click **Sign in**, then **AI rule builder → Groq AI**. Select `document-service` and `documents.download`. In **When should Shield block a request?**, type `Allow one document download per user in 60 seconds. Count every attempt. Block when request_count > 1.` Click **Draft with Groq**. Check for **more than 1 attempts** and **1 minute per user** in the draft preview. Click **Approve and publish**, then **OK**. Look for the **Published** message.
 
-5. **Break the rule.** Wait at least 25 seconds after publishing. Go back to the employee tab at [Enterprise IT](http://localhost:8080/) and click **Documents**. On the same sample file, click **Download** twice within 60 seconds. The first download should finish. Shield should record one block for the second. The live test used `meeting-room-camera-setup.txt`. The committed sample dataset includes `demo-dock-invoice.txt`.
+5. **Break the rule.** Wait at least 25 seconds after publishing. Go back to the employee tab at [Enterprise IT](http://localhost:8080/) and click **Documents**. On the same sample file, click **Download** twice within 60 seconds. The first download should finish. Shield should record one block for the second. Choose a sample document shown in the current Documents list.
 
-6. **Read the two agents’ results.** In [Shield](https://localhost:8098/), click **Decision log → Refresh**. Expand the newest `block` row labeled `documents.download`. Click **View or refresh investigation**. If the agents are still working, wait and click that button again. Read **Investigator finding** and **Recommendation**, then **Independent review** for the second agent’s decision and reason.
+6. **Read the two agents’ results.** In [Shield](https://localhost:8098/), click **Decision log → Refresh**. Expand the newest `block` row labeled `documents.download`. Click **Open report**. The page refreshes while the agents work. Read **What the AI recommends** and **Did the reviewer agree?**, then record a reason under **My decision**.
 
 ### Run the one-case probe
 
@@ -57,7 +57,7 @@ For a command-line demo on the sample stack, enter the sample Keycloak password 
 
 ```powershell
 $env:ENTERPRISE_IT_TEST_PASSWORD = [System.Net.NetworkCredential]::new('', (Read-Host 'Sample Keycloak password' -AsSecureString)).Password
-.\agents\investigator\.venv\Scripts\python.exe -B verify-enterprise-shield.py --username alpha-auditor --timeout 3600
+.\agents\investigator\.venv\Scripts\python.exe -B verify-enterprise-shield.py --username imane.bennis --timeout 3600
 $env:ENTERPRISE_IT_TEST_PASSWORD = $null
 ```
 
