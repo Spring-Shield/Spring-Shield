@@ -177,3 +177,10 @@ The incident opens in a dedicated view from the existing Decision log. The five 
 Chrome and Playwright checked a real rate-limit incident with 13 attempts in 1 second and a limit of 12, a purchase pricing incident without a request count, and a previously approved report. Verified desktop and phone layouts, both buttons requiring a reason, and Back restoring focus. No decision or retry was submitted. The agent writing prompts ask for short plain language while keeping the same evidence schema, checks, and verdict logic. Forty existing agent tests passed. The screenshot uses stored Groq reports.
 
 Wait for the user's approval of this screenshot before redesigning the Overview, Services, Rules, or Incidents list. Leave the 13-case evaluation paused.
+
+## Services dashboard verified
+
+- Grouped existing registrations by application. Status and last-seen times come from Shield heartbeats. A recent Docker exit observation distinguishes a recorded crash from a normal stop. The detail shows applicable rules, recent recorded blocks and an Add rule link with that service selected.
+- Started the preserved stack with `pwsh -NoProfile -File .\start-spring-shield.ps1 -SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b -ProtectDirectory -PreserveContainers`. Exit 0. The startup verified all 10 directory workload tokens.
+- The existing Maven build passed the new ServiceDirectory test. In Playwright with Chrome at 1440 and 390 pixels, verified 10 registrations, Documents rules and saved report, and Add rule targeting Documents. Stopped the existing Suppliers container, saw Disconnected and its retained last seen time with reconnect guidance, restarted it and observed a fresh heartbeat and Connected. The browser script reported PASS services-cycle. Crash display was covered in Java without deliberately crashing a live service.
+- Existing data and retained containers were preserved. The 13-case evaluation remains paused.

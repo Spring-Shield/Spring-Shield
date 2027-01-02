@@ -21,6 +21,8 @@ final class ShieldController {
     private final SecureRandom random = new SecureRandom();
 
     private boolean investigate;
+    private ServiceDirectory directory;
+    void directory(ServiceDirectory directory) { this.directory=directory; }
     void investigate(boolean enabled) { investigate=enabled; }
     record AdminDecision(String decision, String reason) {}
 
@@ -167,6 +169,19 @@ final class ShieldController {
     List<Object> export(@RequestHeader(value="Authorization", defaultValue="") String auth, @PathVariable String id) {
         authorize(auth);
         return store.export(id);
+    }
+
+    @GetMapping("/dashboard/services")
+    ServiceDirectory.Directory serviceDirectory(@RequestHeader(value="Authorization", defaultValue="") String auth) {
+        authorize(auth);
+        return directory.list();
+    }
+
+    @GetMapping("/dashboard/services/{service}")
+    ServiceDirectory.Detail serviceDetail(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                           @PathVariable String service) {
+        authorize(auth);
+        return directory.detail(service);
     }
 
     @GetMapping("/applications")

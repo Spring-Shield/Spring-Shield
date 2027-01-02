@@ -242,6 +242,7 @@ services:
       SERVER_SSL_KEY_STORE: file:/run/shield/identity.p12
       SERVER_SSL_KEY_STORE_PASSWORD: ${SHIELD_TLS_PASSWORD}
       SPRING_DATASOURCE_URL: jdbc:h2:file:/data/shield
+      SPRING_SHIELD_HOST_LIFECYCLE_FILE: /data/service-lifecycle.json
       SPRING_SHIELD_INVESTIGATION_ENABLED: "true"
       SPRING_RABBITMQ_HOST: shield-case-broker
       SPRING_RABBITMQ_USERNAME: shield

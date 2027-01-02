@@ -251,6 +251,9 @@ if ($directoryEnabled -and !(Test-Path -LiteralPath $directoryMarker -PathType L
 }
 # Give the gateway one local registry refresh after discovery has the document service.
 Start-Sleep -Seconds 6
+$observer = Join-Path $PSScriptRoot 'watch-spring-shield-services.ps1'
+$observerArguments = @('-NoProfile','-File',('"' + $observer + '"'))
+Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList $observerArguments
 Write-Output 'Enterprise IT: http://localhost:8080/'
 Write-Output 'Shield: https://localhost:8098/'
 Write-Output 'Administrator token: SHIELD_ADMIN_TOKEN in shield/.env'

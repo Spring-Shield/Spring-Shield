@@ -77,6 +77,7 @@ function rate(check:Check|undefined):Rate|undefined {
 })
 export class IncidentReport {
   entry=input.required<Entry>();
+  backLabel=input('Back to decision log');
   item=input<Investigation>();
   messages=input<CaseMessage[]>([]);
   busy=input(false);

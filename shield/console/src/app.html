@@ -28,7 +28,7 @@
       @if(i===0){<small>Policies</small>}
       @if(i===2){<small>Operations</small>}
       <button [disabled]="busy" [attr.aria-current]="tab===i?'page':null" (click)="load(i)">
-        <svg viewBox="0 0 24 24">@if(i===4){<use href="#spark"/>}@else{<path [attr.d]="icons[i]"/>}</svg>
+        <svg viewBox="0 0 24 24">@if(i===4){<use href="#spark"/>}@else if(i===3){<use href="#building"/>}@else{<path [attr.d]="icons[i]"/>}</svg>
         {{pages[i]}}
         @if(i===4&&pending.length){<b class="bubble" aria-hidden="true">{{pending.length}}</b>}
       </button>
@@ -42,22 +42,24 @@
 <header>
 <button class="mobile" aria-label="Open navigation" [attr.aria-expanded]="menu" (click)="openMenu()"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
 <span><svg><use href="#building"/></svg>Enterprise IT <b>/</b> <em>{{pages[tab]}}</em></span>
-<button (click)="openIncident ? viewInvestigation(openIncident) : load(tab,offset)" [disabled]="busy" aria-label="Refresh"><svg [class.spin]="busy"><use href="#refresh"/></svg><em>Refresh</em></button>
+<button (click)="openIncident ? viewInvestigation(openIncident) : tab===3 ? refreshDirectory() : load(tab,offset)" [disabled]="busy" aria-label="Refresh"><svg [class.spin]="busy"><use href="#refresh"/></svg><em>Refresh</em></button>
 </header>
 <section class="workspace-content" [attr.aria-busy]="busy">
-@if(tab===2 && openIncident; as incident){
-  <shield-incident-report [entry]="incident" [item]="investigation" [messages]="incidentMessages"
+@if((tab===2 || tab===3) && openIncident; as incident){
+  <shield-incident-report [entry]="incident" [backLabel]="tab===3?'Back to service':'Back to decision log'" [item]="investigation" [messages]="incidentMessages"
     [busy]="busy" [error]="investigationError || error" [evidenceError]="incidentEvidenceError"
     [coolingDown]="coolingDown" [reason]="investigationReason"
     (reasonChange)="investigationReason=$event" (close)="closeIncident()" (refresh)="viewInvestigation(incident)"
     (retry)="retryInvestigation()" (exportEvidence)="download(incident)" (decide)="decideReport($event)" />
 } @else {
+@if(!(tab===3&&serviceDetail)){
 <div class="heading"><div><h1>{{pages[tab]}}</h1>
 @if(tab===4){<p>Describe what to block. Check the draft and destination before you publish.</p>}
 @if(tab===0){<p>{{count}} active, {{rules.length-count}} paused, across {{names.length}} services.</p>}
 @if(tab===1){<p>Check a sample request against the baseline rules. Rules with CEL run on the service.</p>}
 @if(tab===2){<p>Open a blocked request to see the rule, its evidence, and both agents' reports.</p>}
-@if(tab===3){<p>Manage service keys and see which instances are connected.</p>}
+@if(tab===3){<p>See which services are connected, when they last checked in, and where to reconnect them.</p>}
+@if(tab===5){<p>Manage keys for connecting services to Shield.</p>}
 </div>
 @if(!tab){<div class="page-actions">
   <button (click)="edit()">New manual rule</button>
@@ -65,6 +67,7 @@
 </div>}
 @if(tab===4&&pending.length){<button class="jumper" (click)="openReview()">Review drafts ({{pending.length}})</button>}
 </div>
+}
 @if(error&&!draft){<p role="alert">{{error}}</p>}
 @if(notice){<p role="status">{{notice}}</p>}
 <datalist id="names">@for(n of names;track n){<option>{{n}}</option>}</datalist>
@@ -155,6 +158,12 @@
 </div>
 </article>}
 @if(tab===3){
+<shield-services-page [directory]="directory" [detail]="serviceDetail" [busy]="busy" [isStale]="directoryStale"
+  (open)="viewService($event)" (close)="closeService()" (manageKeys)="load(5)" (refresh)="refreshDirectory()"
+  (addRule)="addRuleForService($event)" (openBlock)="viewInvestigation($event)" />
+}
+@if(tab===5){
+<button type="button" (click)="load(3)">Back to services</button>
 <p class="section-note">Keep each key on its service server.</p>
 <article class="panel"><div class="filters"><input list="names" placeholder="Service name" aria-label="Service name" [(ngModel)]="name">
 <button class="primary" [disabled]="!name||busy" (click)="issue()">Issue key</button></div>

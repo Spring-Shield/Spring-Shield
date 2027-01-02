@@ -21,6 +21,7 @@ final class PolicyStore {
     static final String DEFAULT_APPLICATION = "enterprise-it-shield";
     record ServiceKey(String service, String issuedAt, int connectedInstances, String application) {}
     record Application(String application, String issuedAt, int services) {}
+    static final long HEARTBEAT_FRESH_MS = 90_000;
     private static final long INVESTIGATION_WAIT_MS = 360_000;
     record Dispatch(String incident, int generation) {}
     record Investigation(String incidentId, String status, com.fasterxml.jackson.databind.JsonNode report,
@@ -34,6 +35,12 @@ final class PolicyStore {
         this.tx = tx;
         db.execute("create table if not exists ss_draft (id varchar(36) primary key, payload text not null)");
         db.execute("create table if not exists ss_cap (service varchar(120), instance varchar(120), seen bigint not null, payload text not null, primary key(service,instance))");
+        db.execute("create table if not exists ss_service_seen (service varchar(120) primary key, seen bigint not null)");
+        db.update("""
+            insert into ss_service_seen(service,seen)
+            select c.service,max(c.seen) from ss_cap c
+            where not exists (select 1 from ss_service_seen s where s.service=c.service) group by c.service
+            """);
         this.json = json;
         db.execute("create table if not exists ss_policy (id varchar(120), rev integer, payload text not null, primary key(id,rev))");
         db.execute("create table if not exists ss_service (service varchar(120) primary key, digest varchar(64) not null unique, issued varchar(40) not null)");
@@ -46,6 +53,20 @@ final class PolicyStore {
         db.execute("create table if not exists ss_event (id varchar(36) primary key, created bigint not null, payload text not null)");
         db.execute("alter table ss_event add column if not exists application varchar(63) default 'enterprise-it-shield' not null");
         db.execute("create index if not exists ss_created on ss_event(created)");
+        db.execute("alter table ss_event add column if not exists source_service varchar(120)");
+        db.execute("alter table ss_event add column if not exists block_decision boolean");
+        db.execute("create index if not exists ss_events_by_service on ss_event(source_service,block_decision,created)");
+        tx.executeWithoutResult(status -> {
+            while (true) {
+                var rows=db.queryForList("select id,payload from ss_event where block_decision is null limit 200");
+                if(rows.isEmpty())break;
+                for(var row:rows) {
+                    var event=readEvent((String)row.get("PAYLOAD"));
+                    db.update("update ss_event set source_service=?,block_decision=? where id=?",
+                        event.service(),"block".equals(event.result().decision()),row.get("ID"));
+                }
+            }
+        });
         db.execute("""
             create table if not exists ss_investigation (
               incident varchar(36) primary key references ss_event(id),
@@ -69,15 +90,22 @@ final class PolicyStore {
 
     void heartbeat(String service,Registration reg) {
         tx.executeWithoutResult(status->{
-            db.update("delete from ss_cap where (service=? and instance=?) or seen<?",service,reg.instance(),System.currentTimeMillis()-90000);
+            long now=System.currentTimeMillis();
+            db.update("delete from ss_cap where (service=? and instance=?) or seen<?",service,reg.instance(),now-HEARTBEAT_FRESH_MS);
             db.update("insert into ss_cap(service,instance,seen,payload) values(?,?,?,?)",
-                service,reg.instance(),System.currentTimeMillis(),encode(reg));
+                service,reg.instance(),now,encode(reg));
+            db.update("""
+                merge into ss_service_seen s using (values (cast(? as varchar(120)),cast(? as bigint))) data(service,seen)
+                on s.service=data.service
+                when matched then update set s.seen=greatest(s.seen,data.seen)
+                when not matched then insert(service,seen) values(data.service,data.seen)
+                """,service,now);
         });
     }
 
     List<Registration> instances(String service) {
         return db.query("select payload from ss_cap where service=? and seen>=?",
-            (rs,i)->read(rs.getString(1),Registration.class),service,System.currentTimeMillis()-90000);
+            (rs,i)->read(rs.getString(1),Registration.class),service,System.currentTimeMillis()-HEARTBEAT_FRESH_MS);
     }
 
     void stage(Proposal draft) {
@@ -160,8 +188,9 @@ final class PolicyStore {
 
     Decision evaluate(String service, Context c, boolean persist) {
         Decision d = decide(service, c, current());
-        if (persist) db.update("insert into ss_event(id,created,payload,application) values (?,?,?,?)",
-            d.incidentId(), System.currentTimeMillis(), encode(new Event(service, c, d, Instant.now().toString())),owner(service));
+        if (persist) db.update("insert into ss_event(id,created,payload,application,source_service,block_decision) values (?,?,?,?,?,?)",
+            d.incidentId(), System.currentTimeMillis(), encode(new Event(service, c, d, Instant.now().toString())),
+            owner(service),service,"block".equals(d.decision()));
         return d;
     }
 
@@ -204,8 +233,8 @@ final class PolicyStore {
         require(decisive,"No blocking evaluation");
         tx.executeWithoutResult(status -> {
             long now = System.currentTimeMillis();
-            db.update("insert into ss_event(id,created,payload,application) values (?,?,?,?)",d.incidentId(),now,
-                encode(new Event(service,c,d,Instant.now().toString())),owner(service));
+            db.update("insert into ss_event(id,created,payload,application,source_service,block_decision) values (?,?,?,?,?,true)",
+                d.incidentId(),now,encode(new Event(service,c,d,Instant.ofEpochMilli(now).toString())),owner(service),service);
             if (investigate) {
                 db.update("insert into ss_investigation(incident,status,next_send,response_due) values(?,?,?,?)",
                     d.incidentId(),"pending",now,now+INVESTIGATION_WAIT_MS);
@@ -327,6 +356,28 @@ final class PolicyStore {
             (rs,i) -> readEvent(rs.getString(1)), offset);
     }
 
+    record ServiceActivity(String service,String application,Long lastSeen,int connectedInstances,long recentBlocks) {}
+
+    List<ServiceActivity> serviceActivity(long freshSince,long blocksSince) {
+        return db.query("""
+            select s.service,o.application,seen.seen,
+                (select count(*) from ss_cap c where c.service=s.service and c.seen>=?) as live_instances,
+                (select count(*) from ss_event e where e.source_service=s.service and e.block_decision=true
+                    and e.application=o.application and e.created>=?) as recent_blocks
+            from ss_service s join ss_service_owner o on o.service=s.service
+                left join ss_service_seen seen on seen.service=s.service
+            order by o.application,s.service
+            """,(rs,i)->new ServiceActivity(rs.getString(1),rs.getString(2),rs.getObject(3,Long.class),
+                rs.getInt(4),rs.getLong(5)),freshSince,blocksSince);
+    }
+
+    List<Event> serviceBlocks(String service,String application) {
+        return db.query("""
+            select payload from ss_event where source_service=? and application=? and block_decision=true
+            order by created desc,id limit 10
+            """,(rs,i)->readEvent(rs.getString(1)),service,application);
+    }
+
     List<ServiceKey> services() { return services(null); }
 
     List<ServiceKey> services(String application) {
@@ -335,7 +386,7 @@ final class PolicyStore {
             from ss_service s join ss_service_owner o on o.service=s.service
             """+(application==null?" order by s.service":" where o.application=? order by s.service"),
             (rs,i)->new ServiceKey(rs.getString(1),rs.getString(2),rs.getInt(3),rs.getString(4)),
-            application==null?new Object[]{System.currentTimeMillis()-90000}:new Object[]{System.currentTimeMillis()-90000,application});
+            application==null?new Object[]{System.currentTimeMillis()-HEARTBEAT_FRESH_MS}:new Object[]{System.currentTimeMillis()-HEARTBEAT_FRESH_MS,application});
     }
 
     void provisionDocumentKey(String token) throws java.security.GeneralSecurityException {

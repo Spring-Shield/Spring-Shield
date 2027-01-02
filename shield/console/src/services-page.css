@@ -1,0 +1,67 @@
+:host { display:block; }
+.application-group, .detail-section, .reconnect-panel { padding:0; margin:0; }
+.directory-toolbar {
+  display:flex; align-items:center; justify-content:space-between; gap:.85rem;
+  padding:.95rem 1.15rem; border:1px solid var(--line); border-radius:10px; background:#fff;
+}
+.directory-toolbar p,.last-seen { margin:.16rem 0 0; font-size:.86rem; }
+.application-group { margin:1.4rem 0; }
+.application-group h2 { margin:0 0 .65rem; font-size:1.24rem; }
+.service-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.9rem; }
+.service-card { background:#fff; border:1px solid var(--line); border-radius:12px; min-width:0; padding:1rem; }
+.service-card-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem .65rem; }
+.service-card-heading h3 { min-width:0; font-size:1.12rem; }
+.service-link {
+  font-size:inherit; padding:0; min-height:30px; border:0; background:none; color:var(--ink);
+  text-align:left; text-wrap:pretty;
+}
+.service-link:hover { color:var(--green); text-decoration:underline; }
+.service-status {
+  display:inline-flex; gap:.38rem; align-items:center; border-radius:6px; padding:.2rem .5rem;
+  color:#43545a; background:#edf1f2; font-size:.76rem; font-weight:650; white-space:nowrap;
+}
+.service-status i { width:6px; height:6px; background:currentColor; border-radius:50%; }
+.service-status[data-status="connected"] { color:#12594b; background:#e1f2eb; }
+.service-status[data-status="disconnected"] { color:#63420a; background:#fff1d4; }
+.service-status[data-status="crashed"] { color:#842f33; background:#ffebe8; }
+.last-seen { min-height:1.65rem; }
+.last-seen time { display:inline; color:var(--ink); }
+.service-card-counts { display:grid; grid-template-columns:1fr 1fr; gap:.65rem; }
+.service-card-counts div,.service-facts div { display:flex; flex-direction:column; gap:.18rem; }
+.service-card-counts dd,.service-facts dd { text-align:left; font-weight:650; color:var(--ink); }
+.service-card-counts dt { color:var(--muted); font-size:.79rem; flex-shrink:1; }
+.service-card-action { color:var(--green); border:0; background:none; padding:0; margin-top:.65rem; }
+.service-card-action svg { width:15px; height:15px; }
+.service-back { padding-inline:0; color:var(--green); border:0; background:none; margin-bottom:.65rem; }
+.service-detail { background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; padding:0; }
+.service-detail .detail-header { min-height:94px; background:var(--soft); padding:1.1rem 1.35rem; align-items:start; }
+.detail-header p { margin:0; }
+.detail-header h1 { margin:.18rem 0 .5rem; }
+.service-facts {
+  border:0; margin:0; padding:.8rem 1.35rem 0; display:grid; gap:.5rem 1rem;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+.service-facts dt { white-space:normal; }
+.service-explanation { margin:.35rem 1.35rem .85rem; }
+.reconnect-panel { border:1px solid #edd8b1; background:#fff8ea; border-radius:10px; margin:.6rem 1.35rem 1rem; padding:.85rem 1rem; }
+.reconnect-panel p { margin:.48rem 0; color:#554632; max-width:72ch; }
+.reconnect-panel details { border:0; padding:.3rem 0; }
+.reconnect-panel code { display:inline; color:#4a3d28; }
+.service-detail-grid { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); }
+.detail-section { padding:1.1rem 1.35rem; min-width:0; }
+.detail-section + .detail-section { border-left:1px solid var(--line); }
+.detail-section h2 { margin-bottom:.6rem; }
+.service-list-row { display:flex; gap:.55rem; justify-content:space-between; align-items:center; padding:.58rem 0; border-bottom:1px solid var(--line); }
+.service-list-row > div { min-width:0; overflow-wrap:anywhere; }
+.service-list-row small { display:block; color:var(--muted); }
+.service-list-row button { flex-shrink:0; }
+.directory-empty,.directory-alert { margin:.75rem 1.35rem; }
+@media(max-width:1000px){.service-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){
+  .service-cards,.service-detail-grid{grid-template-columns:1fr}
+  .detail-section + .detail-section{border:0;border-top:1px solid var(--line)}
+  .directory-toolbar{align-items:flex-start;flex-direction:column}
+  .service-facts{grid-template-columns:1fr 1fr}
+  .service-detail .detail-header{padding:1rem}
+  .detail-header h1{font-size:1.65rem}
+}

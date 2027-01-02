@@ -75,9 +75,12 @@ public class ShieldHostAutoConfiguration {
 
     @Bean
     ShieldController shieldController(PolicyStore store, @Value("${spring-shield.host.admin-token}") String token, RuleWorkflow workflow,
-                                      @Value("${spring-shield.investigation.enabled:false}") boolean investigate) {
+                                      @Value("${spring-shield.investigation.enabled:false}") boolean investigate,
+                                      @Value("${spring-shield.host.lifecycle-file:}") String lifecycleFile,
+                                      ObjectMapper mapper) {
         var controller=new ShieldController(store, token, workflow);
         controller.investigate(investigate);
+        controller.directory(new ServiceDirectory(store,mapper,lifecycleFile));
         return controller;
     }
 }
