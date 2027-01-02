@@ -5,7 +5,7 @@ Spring Shield protects the Enterprise IT services at runtime. Use the Shield con
 ## Install on Windows
 
 1. Start Docker Desktop in Linux-container mode. Install PowerShell 7, a JDK that can target Java 21 and includes `keytool`, Maven, and Node.js with npm. This PC uses Maven 3.9 and Node 24. Docker supplies Python for the worker.
-2. If you received the combined ZIP, extract it and keep both projects in place. For a GitHub checkout, put [the Enterprise IT branch](https://github.com/spring-shield-team/enterprise-it-platform/tree/codex/enterprise-it-mvp) at `enterprise-it-platform/` inside the Spring Shield checkout. See [the Windows handoff guide](INSTALLATION-AMI.md) for the two clone commands and first start.
+2. If you received the combined ZIP, extract it and keep both projects in place. For a GitHub checkout, put [the Enterprise IT branch](https://github.com/Spring-Shield/enterprise-it-platform/tree/codex/enterprise-it-mvp) at `enterprise-it-platform/` inside the Spring Shield checkout. See [the Windows handoff guide](INSTALLATION-AMI.md) for the two clone commands and first start.
 3. Keep your existing `agents/investigator/.env`. For a new checkout, set `GROQ_API_KEY` in that file. The launcher builds both frontends and the Java services, builds and starts the Docker worker, and generates `shield/.env`.
 
 ## Start

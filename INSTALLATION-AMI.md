@@ -7,9 +7,9 @@ Le dossier de démarrage contient `start-spring-shield.ps1`, `shield/`, `agents/
 Décompressez le ZIP dans un dossier de travail. Si vous préférez GitHub, lancez ces commandes dans PowerShell depuis le dossier de votre choix.
 
 ```powershell
-git clone --branch fix/agent-orchestrator-and-reviewer https://github.com/najctl/Spring-Shield-RASP.git Spring-Shield-RASP
+git clone --branch fix/agent-orchestrator-and-reviewer https://github.com/Spring-Shield/Spring-Shield.git Spring-Shield-RASP
 Set-Location .\Spring-Shield-RASP
-git clone --branch codex/enterprise-it-mvp https://github.com/spring-shield-team/enterprise-it-platform.git enterprise-it-platform
+git clone --branch codex/enterprise-it-mvp https://github.com/Spring-Shield/enterprise-it-platform.git enterprise-it-platform
 ```
 
 ## 2. Préparer le PC
