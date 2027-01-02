@@ -4,6 +4,7 @@ import {DatePipe, JsonPipe} from '@angular/common';
 import {bootstrapApplication} from '@angular/platform-browser';
 import {IncidentReport, CaseMessage, Investigation, Entry, Result} from './incident-report';
 import {ServicesPage, DirectoryData, ServiceDetail} from './services-page';
+import {OverviewPage, OverviewData, OverviewPeriod} from './overview-page';
 
 interface Guard { expression:string; countWhen:string; windowSeconds:number; inputs:Record<string,string> }
 interface Policy {
@@ -15,15 +16,15 @@ interface DraftResponse {draft:Draft|null;missing:string[]}
 interface Revision {rule:Policy; reason:string; changedAt:string}
 interface Service {service:string; issuedAt:string; connectedInstances:number}
 @Component({
-  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe,IncidentReport,ServicesPage],templateUrl:'./app.html'
+  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe,IncidentReport,ServicesPage,OverviewPage],templateUrl:'./app.html'
 })
 class App {
   cd=inject(ChangeDetectorRef);
   token=''; signed=false; busy=false; error=''; notice=''; tab=0;
-  pages=['Rule library','Test a request','Decision log','Services','AI rule builder','Service keys'];
+  pages=['Rule library','Test a request','Decision log','Services','AI rule builder','Service keys','Overview'];
   icons=['M3 5h18M3 12h18M3 19h18M8 3v4m8 3v4m-9 3v4','M9 3h6m-5 0v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M8 14h8','M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v6l3 2','M12 11a5 5 0 1 0-2 2l3 3h3v3h3v2h3v-4L12 7','M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'];
   menu=false;selected='';copied=false;
-  readonly nav=[3,0,4,1,2];
+  readonly nav=[6,3,0,4,1,2];
   readonly example='Outside working hours, block confidential downloads after 50 confidential attempts per user in 10 minutes. Count confidential attempts at all hours.';
   readonly pluginHelp:Record<string,string>={
     confidential:'Checks whether the document is confidential',
@@ -207,6 +208,7 @@ class App {
     if(this.tab!==tab||offset!==this.offset)window.scrollTo(0,0);
     this.tab=tab;this.offset=offset;this.signed=true;
     if(tab===3)this.scheduleDirectoryPoll();
+    if(tab===6)await this.fetchOverview(this.overviewPeriod);
   })}
   edit(r?:Policy){this.run(async()=>{
     this.history=r?await this.api('rules/'+r.id):[];
@@ -334,6 +336,18 @@ class App {
       decision,reason:this.investigationReason.trim()});
     this.notice='Report decision recorded.';
   })}
+  overview?:OverviewData;
+  overviewPeriod:OverviewPeriod='7d';
+
+  private async fetchOverview(period:OverviewPeriod){
+    this.overviewPeriod=period;
+    this.overview=undefined;
+    const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const query=new URLSearchParams({period,timeZone});
+    this.overview=await this.api<OverviewData>('dashboard/overview?'+query);
+  }
+
+  changeOverviewPeriod(period:OverviewPeriod){this.run(()=>this.fetchOverview(period))}
   directory?:DirectoryData;
   serviceDetail?:ServiceDetail;
   directoryStale=false;

@@ -28,7 +28,7 @@
       @if(i===0){<small>Policies</small>}
       @if(i===2){<small>Operations</small>}
       <button [disabled]="busy" [attr.aria-current]="tab===i?'page':null" (click)="load(i)">
-        <svg viewBox="0 0 24 24">@if(i===4){<use href="#spark"/>}@else if(i===3){<use href="#building"/>}@else{<path [attr.d]="icons[i]"/>}</svg>
+        <svg viewBox="0 0 24 24">@if(i===6){<path d="M3 19h18M6 16v-5m6 5V5m6 11V8"/>}@else if(i===4){<use href="#spark"/>}@else if(i===3){<use href="#building"/>}@else{<path [attr.d]="icons[i]"/>}</svg>
         {{pages[i]}}
         @if(i===4&&pending.length){<b class="bubble" aria-hidden="true">{{pending.length}}</b>}
       </button>
@@ -71,6 +71,10 @@
 @if(error&&!draft){<p role="alert">{{error}}</p>}
 @if(notice){<p role="status">{{notice}}</p>}
 <datalist id="names">@for(n of names;track n){<option>{{n}}</option>}</datalist>
+@if(tab===6){
+  <shield-overview-page [data]="overview" [period]="overviewPeriod" [busy]="busy"
+    (periodChange)="changeOverviewPeriod($event)" (retry)="changeOverviewPeriod(overviewPeriod)" />
+}
 @if(tab===0){
 <div class="filters"><div class="find"><svg><use href="#search"/></svg><input type="search" placeholder="Search by rule, action or field" aria-label="Search rules" [(ngModel)]="search"></div>
 <select aria-label="Service" [(ngModel)]="service"><option value="">All services</option><option value="*">Shared rules</option>

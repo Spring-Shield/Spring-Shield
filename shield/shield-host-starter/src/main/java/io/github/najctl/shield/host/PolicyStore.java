@@ -55,6 +55,7 @@ final class PolicyStore {
         db.execute("create index if not exists ss_created on ss_event(created)");
         db.execute("alter table ss_event add column if not exists source_service varchar(120)");
         db.execute("alter table ss_event add column if not exists block_decision boolean");
+        db.execute("create index if not exists ss_events_by_time on ss_event(created)");
         db.execute("create index if not exists ss_events_by_service on ss_event(source_service,block_decision,created)");
         tx.executeWithoutResult(status -> {
             while (true) {
@@ -348,6 +349,10 @@ final class PolicyStore {
         for (Object message : messages)
             require(encode(message).getBytes(java.nio.charset.StandardCharsets.UTF_8).length < 100000, "Message too large");
         return messages;
+    }
+
+    OverviewStatistics.Data overview(String period, String timeZone) {
+        return OverviewStatistics.read(db, current(), this::readEvent, period, timeZone, Instant.now());
     }
 
     List<Event> events(int offset) {

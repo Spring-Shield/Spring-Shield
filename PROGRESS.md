@@ -184,3 +184,10 @@ Wait for the user's approval of this screenshot before redesigning the Overview,
 - Started the preserved stack with `pwsh -NoProfile -File .\start-spring-shield.ps1 -SkipBuild -LocalSampleData -GroqModel openai/gpt-oss-120b -ProtectDirectory -PreserveContainers`. Exit 0. The startup verified all 10 directory workload tokens.
 - The existing Maven build passed the new ServiceDirectory test. In Playwright with Chrome at 1440 and 390 pixels, verified 10 registrations, Documents rules and saved report, and Add rule targeting Documents. Stopped the existing Suppliers container, saw Disconnected and its retained last seen time with reconnect guidance, restarted it and observed a fresh heartbeat and Connected. The browser script reported PASS services-cycle. Crash display was covered in Java without deliberately crashing a live service.
 - Existing data and retained containers were preserved. The 13-case evaluation remains paused.
+
+## Overview dashboard verified
+
+- Added an administrator-only read endpoint and a dashboard with calendar-day and week-to-date blocks, a filtered timeline, blocks ranked by service and decisive rule, and the recorded accounts or IPs with the most blocks. The total volume of requests is unavailable because local allows are not recorded. The filtered event count includes only saved decisions.
+- Built the console and packaged the Maven reactor using the configured local repository. Twelve Java tests passed and two gated tests were skipped. The final frontend alignment was packaged without rerunning the Java tests because it did not change Java sources. Impeccable reported no findings in the changed Overview UI files.
+- Deployed through the preserving launcher. Playwright compared the filtered values and service/rule rankings to the live saved decision history. HTTP 200 returned 9 blocks in 24 hours, 19 in 7 days and 19 in 30 days. The independent day/week counters were 0 and 19. Unauthenticated access returned 401, and bad time ranges and zones returned 400.
+- Chrome checked desktop and 390px layouts, chart zero buckets, and identifier disclosure. Final captures were taken. The 13-case evaluation remains paused.

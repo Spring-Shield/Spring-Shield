@@ -171,6 +171,14 @@ final class ShieldController {
         return store.export(id);
     }
 
+    @GetMapping("/dashboard/overview")
+    OverviewStatistics.Data overview(@RequestHeader(value="Authorization", defaultValue="") String auth,
+                                    @RequestParam(defaultValue="7d") String period,
+                                    @RequestParam(defaultValue="UTC") String timeZone) {
+        authorize(auth);
+        return store.overview(period, timeZone);
+    }
+
     @GetMapping("/dashboard/services")
     ServiceDirectory.Directory serviceDirectory(@RequestHeader(value="Authorization", defaultValue="") String auth) {
         authorize(auth);

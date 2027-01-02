@@ -1,0 +1,60 @@
+:host {display:block;color:#152e36}
+.overview-totals {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0 0 24px;background:#fff;border:1px solid #cfdfdf;border-radius:12px}
+.overview-totals div {display:block;margin:0;padding:17px 20px;min-width:0}
+.overview-totals div+div {border-left:1px solid #e1ece9}
+.overview-totals dt {font-weight:650}
+.overview-totals dd {text-align:left;margin:5px 0 2px;font-size:2.05rem;line-height:1.15;font-weight:690;font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.overview-totals dd.not-counted {font-size:1.25rem;letter-spacing:0;margin-top:9px}
+.overview-totals small,.section-header p,.overview-empty,footer {color:#45616b}
+.activity {background:#fff;border:1px solid #cfdfdf;border-radius:12px;padding:22px}
+.section-header {display:flex;justify-content:space-between;gap:16px;align-items:start;flex-wrap:wrap}
+.section-header h2 {font-size:1.3rem;margin:0 0 4px}
+.section-header p {margin:0}
+fieldset {border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:5px}
+legend {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+fieldset button {font-size:.84rem;padding:7px 10px;min-height:36px}
+fieldset button[aria-pressed=true] {background:#d8eee8;border-color:#a7d0c2;color:#0c524a;font-weight:650}
+.timeline {margin-top:26px;padding:16px 0 24px;border-top:1px solid #e1ece9}
+h3 {font-size:1.01rem;margin:0 0 13px}
+.plot {display:flex;gap:12px;height:190px;padding:3px 15px 24px 0}
+.ticks {width:3ch;display:flex;flex-direction:column;align-items:end;justify-content:space-between;color:#45616b;font-size:.72rem}
+.bar-chart {flex:1;min-width:0;display:grid;grid-template-columns:repeat(var(--buckets),minmax(0,1fr));align-items:stretch;gap:4px;list-style:none;margin:0;padding:0;border-top:1px solid #e1ece9;border-bottom:1px solid #a8c3be}
+.bar-chart li {position:relative;display:flex;align-items:end;justify-content:center;min-width:0}
+.bar-chart i {display:block;width:100%;max-width:75px;background:#247a6b;border-radius:3px 3px 0 0;min-height:2px}
+.bar-chart i.zero-blocks {background:#d9e8e5}
+.bar-chart time {position:absolute;top:calc(100% + 5px);font-size:.69rem;color:#45616b;white-space:nowrap}
+.chart-text {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.breakdowns {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #e1ece9}
+.breakdowns section {align-self:stretch;margin:0;width:100%;padding:17px 15px 6px;min-width:0}
+.breakdowns section:first-child {padding-left:0}
+.breakdowns section+section {border-left:1px solid #e1ece9}
+.ranking {list-style:none;margin:0;padding:0}
+.ranking li {padding:9px 0;border-top:1px solid #e9f0ee}
+.ranking li>div {display:flex;gap:12px;justify-content:space-between;align-items:start;font-size:.84rem}
+.ranking li span, .ranking details {overflow-wrap:anywhere}
+.ranking li strong {font-variant-numeric:tabular-nums}
+.ranking i {display:block;background:#e7f0ee;height:4px;margin-top:6px;border-radius:3px}
+.ranking i b {display:block;background:#247a6b;height:100%;border-radius:3px}
+.ranking details {padding:0;border:0;font-size:.73rem;color:#45616b;margin:6px 0 0}
+.ranking summary {cursor:pointer}
+.overview-empty {margin:10px 0 12px}
+.overview-loading {display:grid;gap:10px;margin:20px 0 0}
+.overview-loading i {height:10px;width:70%;background:#e6efec;border-radius:8px}
+.overview-loading i:nth-child(2) {width:52%}
+.overview-loading i:nth-child(3) {width:60%}
+footer {font-size:.76rem;padding:14px 0 0;border-top:1px solid #e1ece9;margin-top:12px}
+@media (max-width:1050px) {
+  .breakdowns {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .breakdowns section:last-child {border-left:0;border-top:1px solid #e1ece9;grid-column:1 / -1;padding-left:0}
+}
+@media (max-width:670px) {
+  .overview-totals {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .overview-totals div {padding:13px}
+  .overview-totals div:last-child {grid-column:1 / -1;border-left:0;border-top:1px solid #e1ece9}
+  .activity {padding:14px}
+  .plot {height:156px;gap:6px}
+  .bar-chart {gap:2px}
+  .breakdowns {display:block}
+  .breakdowns section {padding:13px 0}
+  .breakdowns section+section {border-left:0;border-top:1px solid #e1ece9}
+}

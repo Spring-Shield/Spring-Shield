@@ -1,0 +1,88 @@
+@if (data(); as activity) {
+  <dl class="overview-totals">
+    <div><dt>Blocked today</dt><dd>{{activity.blockedToday | number}}</dd><small>Since local midnight</small></div>
+    <div><dt>Blocked this week</dt><dd>{{activity.blockedThisWeek | number}}</dd><small>Since Monday</small></div>
+    <div><dt>Total requests</dt><dd class="not-counted">Unavailable</dd><small>Allowed requests checked locally are not recorded.</small></div>
+  </dl>
+}
+
+<section class="activity" aria-labelledby="overview-activity">
+  <div class="section-header">
+    <div><h2 id="overview-activity">Blocked activity</h2>
+      @if (data(); as activity) {
+        <p>{{activity.blockedInPeriod | number}} blocked · {{activity.recordedRequests | number}} requests recorded</p>
+      }
+    </div>
+    <fieldset aria-label="Time range" [disabled]="busy()">
+      <legend>Time range</legend>
+      @for (choice of periods; track choice.value) {
+        <button type="button" [attr.aria-pressed]="period() === choice.value" (click)="periodChange.emit(choice.value)">{{choice.label}}</button>
+      }
+    </fieldset>
+  </div>
+
+  @if (data(); as activity) {
+    <section class="timeline" aria-labelledby="timeline-title">
+      <h3 id="timeline-title">Blocks over time</h3>
+      @if (activity.blockedInPeriod > 0) {
+        <div class="plot">
+          <div class="ticks" aria-hidden="true"><span>{{max() | number}}</span><span>0</span></div>
+          <ol class="bar-chart" [style.--buckets]="activity.timeline.length">
+            @for (item of activity.timeline; track item.startsAt; let i = $index) {
+              <li [title]="(item.startsAt | date:(period() === '24h' ? 'MMM d, HH:mm' : 'MMM d')) + ' · ' + (item.blocks | number) + ' blocked'">
+                <span class="chart-text">{{item.startsAt | date:(period() === '24h' ? 'MMM d, HH:mm' : 'MMM d')}}: {{item.blocks | number}} blocked</span>
+                <i aria-hidden="true" [style.height.%]="100 * item.blocks / max()" [class.zero-blocks]="item.blocks === 0"></i>
+                @if (showTick(i, activity.timeline.length)) {
+                  <time aria-hidden="true" [attr.datetime]="item.startsAt">{{item.startsAt | date:(period() === '24h' ? 'HH:mm' : 'MMM d')}}</time>
+                }
+              </li>
+            }
+          </ol>
+        </div>
+      } @else {
+        <p class="overview-empty">No blocks were recorded in this time range.</p>
+      }
+    </section>
+
+    <div class="breakdowns">
+      <section aria-labelledby="by-service">
+        <h3 id="by-service">Blocks by service</h3>
+        <ng-container [ngTemplateOutlet]="ranking" [ngTemplateOutletContext]="{entries:activity.services, kind:'service', empty:'No services recorded blocks in this range.'}" />
+      </section>
+      <section aria-labelledby="by-rule">
+        <h3 id="by-rule">Blocks by rule</h3>
+        <ng-container [ngTemplateOutlet]="ranking" [ngTemplateOutletContext]="{entries:activity.rules, kind:'rule', empty:'No blocking rule was recorded in this range.'}" />
+      </section>
+      <section aria-labelledby="by-source">
+        <h3 id="by-source">Most blocked users or IPs</h3>
+        <ng-container [ngTemplateOutlet]="ranking" [ngTemplateOutletContext]="{entries:activity.sources, kind:'source', empty:'No user or IP was recorded for these blocks.'}" />
+      </section>
+    </div>
+    <footer>Updated {{activity.checkedAt | date:'medium'}} · Time shown in your browser’s local zone</footer>
+  } @else if (busy()) {
+    <div class="overview-loading" aria-hidden="true"><i></i><i></i><i></i></div>
+    <p role="status">Loading recorded activity…</p>
+  } @else {
+    <p class="overview-empty">Recorded activity could not be loaded.</p>
+    <button type="button" (click)="retry.emit()">Try again</button>
+  }
+</section>
+
+<ng-template #ranking let-entries="entries" let-kind="kind" let-empty="empty">
+  @if (entries.length) {
+    <ol class="ranking">
+      @for (item of entries; track item.key) {
+        <li>
+          <div>
+            <span>{{kind === 'service' ? serviceLabel(item.key) : item.label || (kind === 'source' ? 'Account without a recorded name' : 'Rule without a recorded name')}}</span>
+            <strong>{{item.blocks | number}}</strong>
+          </div>
+          <i role="presentation"><b [style.width.%]="100 * item.blocks / entries[0].blocks"></b></i>
+          @if (!item.label && kind !== 'service') {
+            <details><summary>Technical details</summary>{{item.key}}</details>
+          }
+        </li>
+      }
+    </ol>
+  } @else {<p class="overview-empty">{{empty}}</p>}
+</ng-template>
