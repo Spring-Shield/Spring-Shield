@@ -85,8 +85,15 @@ if ($GroqModel) {
     $env:SHIELD_DRAFT_MODEL = $GroqModel
 }
 if (!$env:GROQ_API_KEY) { throw 'GROQ_API_KEY is missing from agents/investigator/.env.' }
-$workerImage = docker build --quiet --tag spring-shield/worker:local (Join-Path $PSScriptRoot 'agents')
-if ($LASTEXITCODE -or $workerImage -notmatch '^sha256:[a-f0-9]{64}$') { throw 'The investigator worker image could not be built.' }
+if ($SkipBuild) {
+    $workerImage = docker image inspect --format '{{.Id}}' spring-shield/worker:local
+    if ($LASTEXITCODE -or $workerImage -notmatch '^sha256:[a-f0-9]{64}$') {
+        throw 'The local investigator worker image is unavailable. Run without -SkipBuild once to build it.'
+    }
+} else {
+    $workerImage = docker build --quiet --tag spring-shield/worker:local (Join-Path $PSScriptRoot 'agents')
+    if ($LASTEXITCODE -or $workerImage -notmatch '^sha256:[a-f0-9]{64}$') { throw 'The investigator worker image could not be built.' }
+}
 $env:SHIELD_WORKER_IMAGE = 'spring-shield/worker:' + ($workerImage -replace '^sha256:','')
 Invoke-Checked docker @('tag',$workerImage,$env:SHIELD_WORKER_IMAGE)
 $keytool = (Get-Command keytool.exe -ErrorAction SilentlyContinue).Source
