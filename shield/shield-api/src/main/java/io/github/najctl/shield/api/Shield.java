@@ -12,6 +12,12 @@ public final class Shield {
     public record Check(String field, String operator, JsonNode value) {}
     public record Rule(String id, int version, String service, String action, String label,
                        Check check, boolean enabled, boolean adjustable) {}
-    public record Evaluation(String rule_id, int version, String result, boolean decisive, String reason) {}
+    public record RequestCount(long request_count, int window_seconds) {}
+    public record Evaluation(String rule_id, int version, String result, boolean decisive, String reason,
+                             RequestCount request_count_evidence) {
+        public Evaluation(String rule_id, int version, String result, boolean decisive, String reason) {
+            this(rule_id, version, result, decisive, reason, null);
+        }
+    }
     public record Decision(String incidentId, String decision, List<Evaluation> evaluations) {}
 }

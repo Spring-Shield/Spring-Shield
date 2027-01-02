@@ -21,12 +21,14 @@ public class ShieldClientAutoConfiguration {
                               @Value("${spring-shield.client.token}") String token,
                               @Value("${spring-shield.client.timeout:2s}") Duration timeout,
                               @Value("${spring-shield.client.report-blocks:true}") boolean reportBlocks,
+                              @Value("${spring-shield.client.report-required:false}") boolean reportRequired,
                               @Value("${spring-shield.client.local:true}") boolean local,
                               @Value("${spring-shield.client.refresh:15s}") Duration refresh,
                               @Value("${spring-shield.client.max-age:60s}") Duration maxAge,
                               org.springframework.beans.factory.ObjectProvider<io.github.najctl.shield.engine.Plugin> plugins) {
         var client=new ShieldClient(host, token, timeout);
         client.reportBlocks(reportBlocks);
+        client.reportRequired(reportRequired);
         if(local) client.startLocal(plugins.orderedStream().toList(),refresh,maxAge);
         return client;
     }
@@ -36,6 +38,7 @@ public class ShieldClientAutoConfiguration {
         var filter = new OncePerRequestFilter() {
             @Override protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
                     throws IOException, ServletException {
+                if (!resolver.applies(req)) { chain.doFilter(req, res); return; }
                 try {
                     var context = resolver.resolve(req);
                     if (context == null) { res.setStatus(403); return; }

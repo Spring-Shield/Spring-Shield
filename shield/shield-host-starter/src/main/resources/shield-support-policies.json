@@ -1,0 +1,78 @@
+[
+  {
+    "id": "SUP-LIST",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.list",
+    "label": "Support queue access",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-MINE",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.reported.mine",
+    "label": "Own reported tickets",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-ASSIGNED",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.assigned.mine",
+    "label": "Assigned technician queue",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "technician"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SUP-CREATE",
+    "version": 1,
+    "service": "it-support-service",
+    "action": "support.create.request",
+    "label": "Report a support ticket",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

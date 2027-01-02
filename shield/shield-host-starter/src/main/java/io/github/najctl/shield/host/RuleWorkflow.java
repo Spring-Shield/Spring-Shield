@@ -12,6 +12,7 @@ import static io.github.najctl.shield.engine.PolicyEngine.*;
 
 final class RuleWorkflow {
     record Request(String service,String action,String intent) {}
+    record RevisionRequest(int version,String intent) {}
     record Proposal(String id,Rule rule,String reason,String createdAt) {}
     record Result(Proposal draft,List<String> missing) {}
     private final PolicyStore store;
@@ -50,11 +51,28 @@ final class RuleWorkflow {
     }
 
     Result generate(Request request) {
+        return generate(request,"CEL-"+UUID.randomUUID(),0,null);
+    }
+
+    Result revise(String ruleId,RevisionRequest request) {
+        var prior=store.history(ruleId).stream().findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        Rule existing=prior.rule();
+        require("cel".equals(existing.check().operator()),"Choose a published CEL rule");
+        if(existing.version()!=request.version()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Stale rule version");
+        return generate(new Request(existing.service(),existing.action(),request.intent()),ruleId,existing.version(),prior);
+    }
+
+    private Result generate(Request request,String ruleId,int version,PolicyStore.Revision prior) {
         target(request.service(),request.action());
         require(request.intent()!=null && !request.intent().isBlank() && request.intent().length()<=1000,"Enter a short request.");
         var caps=available(request.service());
         if(caps.isEmpty()) return new Result(null,List.of("No live service with registered plugins"));
-        var answer=builder.draft(request.intent(),request.action(),caps);
+        var related=store.current().stream().filter(rule->rule.enabled()
+            && (rule.service().equals(request.service()) || "*".equals(rule.service()))
+            && (rule.action().equals(request.action()) || "*".equals(rule.action())
+                || (rule.action().startsWith("*.") && request.action().endsWith(rule.action().substring(1)))))
+            .filter(rule->!rule.id().equals(ruleId)).limit(12).toList();
+        var answer=builder.draft(request,caps,ruleId,version,prior,related);
         var missing=new TreeSet<String>();
         answer.get("missing").forEach(x->missing.add(x.textValue()));
         var inputs=new TreeMap<String,String>();
@@ -68,8 +86,9 @@ final class RuleWorkflow {
         value.set("inputs",mapper.valueToTree(inputs));
         for(var k:List.of("expression","windowSeconds","countWhen")) value.set(k,answer.get(k));
         String label=request.intent().strip();
-        return stage(new Rule("CEL-"+UUID.randomUUID(),0,request.service(),request.action(),
-            label.substring(0,Math.min(140,label.length())),new Check("deny","cel",value),true,false),label);
+        return stage(new Rule(ruleId,version,request.service(),request.action(),
+            prior==null?label.substring(0,Math.min(140,label.length())):prior.rule().label(),
+            new Check("deny","cel",value),prior==null||prior.rule().enabled(),false),label);
     }
 
     private List<String> check(Rule rule) {

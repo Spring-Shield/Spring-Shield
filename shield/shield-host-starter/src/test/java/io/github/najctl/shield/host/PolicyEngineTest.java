@@ -14,7 +14,7 @@ class PolicyEngineTest {
         var mapper = new ObjectMapper();
         var source = mapper.readTree(Path.of("../../agents/investigator/fixtures/rules.json").toFile());
         Rule[] rules = mapper.readValue(getClass().getResourceAsStream("/shield-policies.json"), Rule[].class);
-        assertEquals(61, rules.length);
+        assertEquals(62, rules.length);
         Set<String> seen = new HashSet<>();
         for (var group : List.of("rules", "historical_revisions")) {
             for (var original : source.get(group)) {
@@ -32,5 +32,7 @@ class PolicyEngineTest {
             }
         }
         assertEquals(61,seen.size());
+        assertTrue(Arrays.stream(rules).anyMatch(rule -> "DOC-LIST".equals(rule.id())
+            && "documents.list".equals(rule.action())));
     }
 }

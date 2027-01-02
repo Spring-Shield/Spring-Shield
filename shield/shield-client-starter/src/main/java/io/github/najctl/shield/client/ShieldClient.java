@@ -35,6 +35,8 @@ public final class ShieldClient implements AutoCloseable {
     private final ThreadPoolExecutor audit=new ThreadPoolExecutor(1,1,20,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(256),Thread.ofPlatform().name("shield-block-log").daemon(true).factory(),
         (job,pool)->LOG.warn("Shield block log queue full. Observation dropped."));
+    private boolean reportRequired;
+    void reportRequired(boolean enabled) { reportRequired=enabled; }
     private boolean reportBlocks;
     void reportBlocks(boolean enabled){reportBlocks=enabled;}
 
@@ -77,7 +79,15 @@ public final class ShieldClient implements AutoCloseable {
     public Decision check(Context context) throws IOException, InterruptedException {
         if(local!=null) {
             Decision result=local.check(context);
-            if(reportBlocks && result.decision().equals("block")) report(context,result);
+            if (result.decision().equals("block")) {
+                if (reportRequired) {
+                    var request=HttpRequest.newBuilder(endpoint.resolve("observations")).timeout(timeout)
+                        .header("Authorization","Bearer "+token).header("Content-Type","application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(new Observation(context,result)))).build();
+                    if(http.send(request,HttpResponse.BodyHandlers.discarding()).statusCode()!=204)
+                        throw new IOException("Shield could not persist the blocked request");
+                } else if (reportBlocks) report(context,result);
+            }
             return result;
         }
         var request = HttpRequest.newBuilder(endpoint).timeout(timeout)

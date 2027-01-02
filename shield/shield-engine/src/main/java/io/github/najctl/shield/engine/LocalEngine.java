@@ -43,18 +43,24 @@ public final class LocalEngine {
             Rule r=guard.rule();
             boolean block;
             String reason;
+            RequestCount evidence = null;
             try {
                 for (var input:guard.policy().inputs().entrySet()) {
                     Plugin plugin=plugins.get(input.getKey());
                     if (plugin==null || !input.getValue().equals(plugin.type())) throw new IllegalStateException();
                 }
-                block=guard.policy().blocks(context,r,plugins);
+                var result=guard.policy().evaluate(context,r,plugins);
+                block=result.blocked();
                 reason=block?"CEL deny condition matched":"CEL deny condition false";
+                if (result.requestCount()!=null) {
+                    evidence = new RequestCount(result.requestCount(), guard.policy().windowSeconds());
+                    reason+="; request_count="+evidence.request_count()+" in a "+evidence.window_seconds()+"s window";
+                }
             } catch (Exception unavailable) {
                 block=true;
                 reason="Required plugin or evaluation unavailable";
             }
-            evaluations.add(new Evaluation(r.id(),r.version(),block?"block":"allow",block,reason));
+            evaluations.add(new Evaluation(r.id(),r.version(),block?"block":"allow",block,reason,evidence));
         }
         return new Decision(baseline.incidentId(),evaluations.stream().anyMatch(Evaluation::decisive)?"block":"allow",evaluations);
     }

@@ -1,0 +1,72 @@
+[
+  {
+    "id": "EQ-HISTORY-ADMIN",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.history",
+    "label": "Equipment history administration",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-ASSIGN-ADMIN",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.assign",
+    "label": "Equipment assignment administration",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-RETURN-ADMIN",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.return",
+    "label": "Equipment return administration",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "EQ-MINE-ROLES",
+    "version": 1,
+    "service": "equipment-service",
+    "action": "equipment.view-mine",
+    "label": "View own equipment",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

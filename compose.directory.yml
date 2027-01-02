@@ -1,0 +1,91 @@
+x-directory-client: &directory-client
+  ENTERPRISE_DIRECTORY_ENABLED: "true"
+  ENTERPRISE_DIRECTORY_URL: http://company-employee-service:8081
+  ENTERPRISE_DIRECTORY_TOKEN_URI: http://keycloak:8080/realms/enterprise-it/protocol/openid-connect/token
+
+services:
+  keycloak:
+    volumes:
+      - type: bind
+        source: ../shield/data/directory/enterprise-it-realm.json
+        target: /opt/keycloak/data/import/enterprise-it-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
+  shield-host:
+    environment:
+      SPRING_SHIELD_HOST_COMPANY_TOKEN: ${SHIELD_COMPANY_TOKEN:?Run the Shield launcher with -ProtectDirectory}
+  company-employee-service:
+    volumes:
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      ENTERPRISE_IDENTITY_ISSUER: http://localhost:8180/realms/enterprise-it
+      ENTERPRISE_IDENTITY_BACKCHANNEL: http://keycloak:8080/realms/enterprise-it
+      ENTERPRISE_IDENTITY_DIRECTORY_AUDIENCE: enterprise-it-directory
+      SPRING_SHIELD_CLIENT_ENABLED: "true"
+      SPRING_SHIELD_CLIENT_HOST: https://shield-host:8098
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_COMPANY_TOKEN:?Run the Shield launcher with -ProtectDirectory}
+      SPRING_SHIELD_CLIENT_REPORT_REQUIRED: "true"
+      SPRING_SHIELD_CLIENT_REFRESH: 2s
+      SPRING_SHIELD_CLIENT_TIMEOUT: 4s
+      SPRING_SHIELD_PLUGINS_REDIS: "true"
+      SPRING_DATA_REDIS_HOST: shield-redis
+      SPRING_DATA_REDIS_PASSWORD: ${SHIELD_REDIS_PASSWORD:?Run start-spring-shield.ps1}
+      SPRING_DATA_REDIS_TIMEOUT: 2s
+      MANAGEMENT_HEALTH_RABBIT_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/run/shield/trust.p12 -Djavax.net.ssl.trustStorePassword=changeit
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8081; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  api-gateway:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-api-gateway
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_API_GATEWAY_SECRET:?Verify imported directory service accounts}
+  document-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-document-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_DOCUMENT_SERVICE_SECRET:?Verify imported directory service accounts}
+  it-support-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-it-support-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_IT_SUPPORT_SERVICE_SECRET:?Verify imported directory service accounts}
+  equipment-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-equipment-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_EQUIPMENT_SERVICE_SECRET:?Verify imported directory service accounts}
+  software-access-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-software-access-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_SOFTWARE_ACCESS_SERVICE_SECRET:?Verify imported directory service accounts}
+  finance-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-finance-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_FINANCE_SERVICE_SECRET:?Verify imported directory service accounts}
+  notification-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-notification-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_NOTIFICATION_SERVICE_SECRET:?Verify imported directory service accounts}
+  supplier-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-supplier-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_SUPPLIER_SERVICE_SECRET:?Verify imported directory service accounts}
+  purchasing-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-purchasing-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_PURCHASING_SERVICE_SECRET:?Verify imported directory service accounts}
+  audit-service:
+    environment:
+      <<: *directory-client
+      ENTERPRISE_DIRECTORY_CLIENT_ID: shield-directory-audit-service
+      ENTERPRISE_DIRECTORY_CLIENT_SECRET: ${SHIELD_DIRECTORY_AUDIT_SERVICE_SECRET:?Verify imported directory service accounts}

@@ -1,0 +1,36 @@
+[
+  {
+    "id": "FIN-APPROVE-ROLE",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.approve-invoice",
+    "label": "Invoice approval roles",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "finance",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "FIN-PAY-ROLE",
+    "version": 1,
+    "service": "finance-service",
+    "action": "finance.record-payment",
+    "label": "Invoice payment roles",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "finance",
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

@@ -227,7 +227,8 @@ def review(store, scope, incident_id, revision, proposal, chat):
             "For needs_evidence, describe exactly which facts are missing in reason.")
     instructions += (
         " Grade the proposed explanation and recommendation. Never copy the original action "
-        "as your verdict. Give a short reason under 180 characters."
+        "as your verdict. Give one plain sentence under 180 characters for a non-technical administrator. "
+        "Keep record IDs in evidence_ids. Preserve the specific reason for your verdict."
     )
     messages = [{"role": "system", "content": instructions}, {"role": "user", "content": payload}]
     answer = chat(messages, schema=schema)

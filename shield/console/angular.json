@@ -17,7 +17,8 @@
             "tsConfig": "tsconfig.json",
             "outputPath": "dist/console",
             "styles": [
-              "src/styles.css"
+              "src/styles.css",
+              "src/operations-theme.css"
             ]
           },
           "configurations": {

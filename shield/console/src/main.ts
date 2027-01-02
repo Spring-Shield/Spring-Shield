@@ -2,6 +2,9 @@ import {Component, ChangeDetectorRef, inject} from '@angular/core';
 import {FormsModule} from '@angular/forms';
 import {DatePipe, JsonPipe} from '@angular/common';
 import {bootstrapApplication} from '@angular/platform-browser';
+import {IncidentReport, CaseMessage, Investigation, Entry, Result} from './incident-report';
+import {ServicesPage, DirectoryData, ServiceDetail} from './services-page';
+import {OverviewPage, OverviewData, OverviewPeriod} from './overview-page';
 
 interface Guard { expression:string; countWhen:string; windowSeconds:number; inputs:Record<string,string> }
 interface Policy {
@@ -11,24 +14,21 @@ interface Policy {
 interface Draft {id:string;rule:Policy;reason:string;createdAt:string}
 interface DraftResponse {draft:Draft|null;missing:string[]}
 interface Revision {rule:Policy; reason:string; changedAt:string}
-interface Service {service:string; issuedAt:string}
-interface Result {incidentId:string; decision:string; evaluations:{rule_id:string;version:number;reason:string;result:string}[]}
-interface Entry {service:string; recordedAt:string; context:{action:string; actor:string; company:string; facts:unknown}; result:Result}
-
+interface Service {service:string; issuedAt:string; connectedInstances:number}
 @Component({
-  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe],templateUrl:'./app.html'
+  selector:'shield-app', host:{'(window:resize)':'resize()'}, imports:[FormsModule,DatePipe,JsonPipe,IncidentReport,ServicesPage,OverviewPage],templateUrl:'./app.html'
 })
 class App {
   cd=inject(ChangeDetectorRef);
   token=''; signed=false; busy=false; error=''; notice=''; tab=0;
-  pages=['Rule library','Test a request','Decision log','Service keys','AI rule builder'];
+  pages=['Rule library','Test a request','Decision log','Services','AI rule builder','Service keys','Overview'];
   icons=['M3 5h18M3 12h18M3 19h18M8 3v4m8 3v4m-9 3v4','M9 3h6m-5 0v7L4 20q0 1 1 1h14q1 0 1-1l-6-10V3M8 14h8','M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5m4-1v6l3 2','M12 11a5 5 0 1 0-2 2l3 3h3v3h3v2h3v-4L12 7','M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'];
   menu=false;selected='';copied=false;
-  readonly nav=[0,4,1,2,3];
+  readonly nav=[6,3,0,4,1,2];
   readonly example='Outside working hours, block confidential downloads after 50 confidential attempts per user in 10 minutes. Count confidential attempts at all hours.';
   readonly pluginHelp:Record<string,string>={
     confidential:'Checks whether the document is confidential',
-    outside_hours:'Checks the serviceâ€™s work calendar',
+    outside_hours:'Checks the service’s work calendar',
     request_count:'Counts attempts per user in a time window'
   };
   get current():Draft|undefined{return this.pending.find(d=>d.id===this.selected)??this.pending[0]}
@@ -57,7 +57,7 @@ class App {
   }
   describe(expression:string){
     const parts=expression.split(/\s*&&\s*/);
-    const labels:Record<string,string>={confidential:'the document is confidential',outside_hours:'itâ€™s outside working hours',true:'every request'};
+    const labels:Record<string,string>={confidential:'the document is confidential',outside_hours:'it’s outside working hours',true:'every request'};
     const phrases:string[]=[];
     for(const part of parts){
       const m=/^request_count\s*(>=|>|==|<=|<)\s*(\d+)$/.exec(part);
@@ -73,7 +73,7 @@ class App {
     const {field,operator,value}=r.check;
     if(operator==='cel'){
       const guard=this.spec(r);
-      return 'Block when '+this.describe(guard.expression)+(guard.windowSeconds?' Â· '+this.interval(guard.windowSeconds)+' per user':'');
+      return 'Block when '+this.describe(guard.expression)+(guard.windowSeconds?' · '+this.interval(guard.windowSeconds)+' per user':'');
     }
     const fact=this.readable(field);
     const values=Array.isArray(value)?value.join(', '):String(value);
@@ -158,6 +158,13 @@ class App {
     await this.showDraft(await this.api<DraftResponse>('drafts/groq','POST',{
       service:this.destination,action:this.action,intent:this.intent}));
   })}
+  reviseWithGroq(rule:Policy){this.run(async()=>{
+    const result=await this.api<DraftResponse>('rules/'+encodeURIComponent(rule.id)+'/drafts/groq','POST',{
+      version:rule.version,intent:this.reason.trim()});
+    if(result.missing.length)throw Error('Missing capabilities or details: '+result.missing.join(', '));
+    this.draft=undefined;this.tab=4;this.destination=rule.service;this.action=rule.action;
+    await this.inventory();await this.showDraft(result);
+  })}
   handle(d:Draft,approve:boolean){
     if(!confirm(approve?'Publish '+d.rule.action+' v'+(d.rule.version+1)+' to '+d.rule.service+'?':'Discard this draft? This cannot be undone.'))return;
     this.run(async()=>{
@@ -189,14 +196,19 @@ class App {
     finally{this.busy=false;this.cd.markForCheck()}
   }
   load(tab=0,offset=0){this.run(async()=>{
+    if(tab!==this.tab) this.stopDirectoryPoll();
+    if(tab!==2 || offset!==this.offset) this.clearInvestigation();
     this.menu=false;this.key='';this.draft=undefined;this.decision=undefined;
     if(tab<=1||tab===4)this.rules=await this.api('rules');
     if(tab===4)await this.inventory();
     this.pending=await this.api('drafts');
     if(tab===2)this.events=await this.api('events?offset='+offset);
-    if(tab===3)this.services=await this.api('services');
+    if(tab===3)await this.loadDirectory();
+    if(tab===5)this.services=await this.api('services');
     if(this.tab!==tab||offset!==this.offset)window.scrollTo(0,0);
     this.tab=tab;this.offset=offset;this.signed=true;
+    if(tab===3)this.scheduleDirectoryPoll();
+    if(tab===6)await this.fetchOverview(this.overviewPeriod);
   })}
   edit(r?:Policy){this.run(async()=>{
     this.history=r?await this.api('rules/'+r.id):[];
@@ -232,6 +244,158 @@ class App {
   revoke(name:string){if(confirm('Revoke '+name+'? Requests will stop until a new key is configured.'))this.run(async()=>{
     await this.api('services/'+name,'DELETE');this.key='';this.services=await this.api('services');
   })}
+  blocksOnly=false;
+  get visibleEvents(){return this.blocksOnly?this.events.filter(e=>e.result.decision==='block'):this.events}
+  investigation?:Investigation;
+  openIncident?:Entry;
+  incidentMessages:CaseMessage[]=[];
+  incidentEvidenceError=false;
+  private incidentScroll=0;
+  private reportTrigger?:HTMLElement;
+  investigationId='';
+  investigationReason='';
+  investigationError='';
+  get coolingDown(){return (this.investigation?.retryAt??0)>Date.now()}
+  private investigationPoll?:number;
+  private investigationRefresh=0;
+  private stopInvestigationPolling(){
+    window.clearTimeout(this.investigationPoll);
+    this.investigationRefresh++;
+  }
+  private pollInvestigation(id:string, refresh:number){
+    if(!this.investigation || this.investigation.status==='reviewed')return;
+    if(this.investigation.status==='failed'){
+      if(this.coolingDown)this.investigationPoll=window.setTimeout(()=>this.cd.markForCheck(),
+        Math.min(this.investigation.retryAt!-Date.now()+100,2_147_483_647));
+      return;
+    }
+    this.investigationPoll=window.setTimeout(async()=>{
+      try{
+        const item=await this.api<Investigation>('events/'+id+'/investigation');
+        if(refresh!==this.investigationRefresh||!this.signed)return;
+        this.investigation=item;
+        this.pollInvestigation(id,refresh);
+      }catch{
+        if(refresh===this.investigationRefresh)this.investigationError='Could not check this investigation. Refresh to reconnect.';
+      }finally{this.cd.markForCheck()}
+    },4000);
+  }
+  private clearInvestigation(){
+    this.stopInvestigationPolling();
+    this.openIncident=undefined;this.investigation=undefined;this.investigationId='';
+    this.investigationReason='';this.investigationError='';this.incidentEvidenceError=false;
+    this.incidentMessages=[];
+  }
+  closeIncident(){
+    const id=this.investigationId;
+    this.clearInvestigation();
+    this.cd.detectChanges();
+    const button=this.reportTrigger?.id??'open-'+id;
+    const restored=button?document.getElementById(button):null;
+    const row=restored?.closest('details');
+    if(row)row.open=true;
+    window.scrollTo(0,this.incidentScroll);
+    restored?.focus({preventScroll:true});
+  }
+  viewInvestigation(entry:Entry, trigger?:HTMLElement){this.run(async()=>{
+    this.stopInvestigationPolling();
+    const id=entry.result.incidentId;
+    if(this.investigationId!==id){
+      this.investigation=undefined;this.investigationReason='';this.incidentMessages=[];
+      this.incidentScroll=window.scrollY;this.reportTrigger=trigger;
+      this.openIncident=entry;this.investigationId=id;
+      this.cd.detectChanges();
+      window.scrollTo(0,0);
+      document.getElementById('incident-heading')?.focus({preventScroll:true});
+    }
+    this.investigationError='';this.incidentEvidenceError=false;
+    const generation=this.investigationRefresh;
+    const [report,evidence]=await Promise.allSettled([
+      this.api<Investigation>('events/'+id+'/investigation'),
+      this.api<CaseMessage[]>('events/'+id+'/messages'),
+    ]);
+    if(generation!==this.investigationRefresh||!this.signed)return;
+    if(report.status==='fulfilled'){
+      this.investigation=report.value;
+      this.pollInvestigation(id,generation);
+    }else{
+      this.investigationError='Could not load this report. Select Reload report to try again.';
+    }
+    if(evidence.status==='fulfilled')this.incidentMessages=evidence.value;
+    else this.incidentEvidenceError=true;
+  })}
+  retryInvestigation(){this.run(async()=>{
+    this.stopInvestigationPolling();
+    this.investigationError='';
+    const id=this.investigationId;
+    this.investigation=await this.api('events/'+id+'/investigation/retry','POST');
+    this.pollInvestigation(id,this.investigationRefresh);
+  })}
+  decideReport(decision:'approved'|'rejected'){this.run(async()=>{
+    this.investigation=await this.api('events/'+this.investigationId+'/investigation/decision','POST',{
+      decision,reason:this.investigationReason.trim()});
+    this.notice='Report decision recorded.';
+  })}
+  overview?:OverviewData;
+  overviewPeriod:OverviewPeriod='7d';
+
+  private async fetchOverview(period:OverviewPeriod){
+    this.overviewPeriod=period;
+    this.overview=undefined;
+    const timeZone=Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const query=new URLSearchParams({period,timeZone});
+    this.overview=await this.api<OverviewData>('dashboard/overview?'+query);
+  }
+
+  changeOverviewPeriod(period:OverviewPeriod){this.run(()=>this.fetchOverview(period))}
+  directory?:DirectoryData;
+  serviceDetail?:ServiceDetail;
+  directoryStale=false;
+  private directoryTimer?:number;
+  private directoryRun=0;
+
+  private stopDirectoryPoll(){
+    window.clearTimeout(this.directoryTimer);
+    this.directoryRun++;
+  }
+  private async loadDirectory(){
+    this.directory=await this.api('dashboard/services');
+    this.directoryStale=false;
+  }
+  private scheduleDirectoryPoll(){
+    window.clearTimeout(this.directoryTimer);
+    const run=this.directoryRun;
+    this.directoryTimer=window.setTimeout(async()=>{
+      try{
+        const data=await this.api<DirectoryData>('dashboard/services');
+        if(run!==this.directoryRun||this.tab!==3||!this.signed)return;
+        this.directory=data;this.directoryStale=false;
+      }catch{
+        if(run===this.directoryRun)this.directoryStale=true;
+      }finally{
+        if(run===this.directoryRun&&this.tab===3&&this.signed)this.scheduleDirectoryPoll();
+        this.cd.markForCheck();
+      }
+    },10000);
+  }
+  refreshDirectory(){this.run(async()=>{
+    this.stopDirectoryPoll();
+    try{
+      await this.loadDirectory();
+      if(this.serviceDetail)this.serviceDetail=await this.api('dashboard/services/'+encodeURIComponent(this.serviceDetail.service.service));
+    }finally{this.scheduleDirectoryPoll()}
+  })}
+  viewService(name:string){this.run(async()=>{
+    this.serviceDetail=await this.api('dashboard/services/'+encodeURIComponent(name));
+    this.cd.detectChanges();window.scrollTo(0,0);
+    document.getElementById('service-detail-title')?.focus({preventScroll:true});
+  })}
+  closeService(){this.serviceDetail=undefined;window.scrollTo(0,0)}
+  addRuleForService(name:string){
+    this.destination=name;this.action='';this.intent='';this.manual=false;this.chosen=[];
+    this.load(4);
+  }
+  openService(service:string){this.service=service;this.search='';this.status='';this.load(0)}
   download(entry:Entry){this.run(async()=>{
     const data=await this.api('events/'+entry.result.incidentId+'/messages');
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));

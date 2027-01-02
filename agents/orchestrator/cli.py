@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 import sys
+from urllib.parse import quote
 
 from contract import alert_message, validate_scope, strict_json
 from judge import judge_report
@@ -25,7 +26,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", type=Path, default=Path(
         os.environ.get("INVESTIGATOR_DB", str(ROOT / "runtime/investigator.sqlite3"))))
-    parser.add_argument("--broker", default=os.environ.get("INVESTIGATOR_AMQP_URL", DEFAULT_BROKER))
+    broker_url = os.environ.get("INVESTIGATOR_AMQP_URL")
+    if not broker_url and os.environ.get("SHIELD_BROKER_HOST"):
+        password = quote(os.environ["SHIELD_BROKER_PASSWORD"], safe="")
+        broker_url = f"amqp://shield:{password}@{os.environ['SHIELD_BROKER_HOST']}:5672/%2F"
+    parser.add_argument("--broker", default=broker_url or DEFAULT_BROKER)
     parser.add_argument("--ollama", default=os.environ.get("INVESTIGATOR_OLLAMA_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--provider", choices=PROVIDERS,
                         default=os.environ.get("INVESTIGATOR_PROVIDER", "groq"))

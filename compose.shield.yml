@@ -1,0 +1,303 @@
+x-shield-client-environment: &shield-client-environment
+  ENTERPRISE_IDENTITY_ISSUER: http://localhost:8180/realms/enterprise-it
+  ENTERPRISE_IDENTITY_BACKCHANNEL: http://keycloak:8080/realms/enterprise-it
+  SPRING_SHIELD_CLIENT_ENABLED: "true"
+  SPRING_SHIELD_CLIENT_HOST: https://shield-host:8098
+  SPRING_SHIELD_CLIENT_REPORT_REQUIRED: "true"
+  SPRING_SHIELD_CLIENT_REFRESH: 2s
+  SPRING_SHIELD_CLIENT_TIMEOUT: 4s
+  SPRING_SHIELD_PLUGINS_REDIS: "true"
+  SPRING_DATA_REDIS_HOST: shield-redis
+  SPRING_DATA_REDIS_PASSWORD: ${SHIELD_REDIS_PASSWORD:?Run start-spring-shield.ps1}
+  SPRING_DATA_REDIS_TIMEOUT: 2s
+  MANAGEMENT_HEALTH_RABBIT_ENABLED: "false"
+  JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/run/shield/trust.p12 -Djavax.net.ssl.trustStorePassword=changeit
+
+services:
+  config-server:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    labels:
+      spring-shield.build: ${SHIELD_CONFIG_BUILD:-unbuilt}
+    volumes:
+      - ../shield/data/deploy/${SHIELD_CONFIG_BUILD}.jar:/app/app.jar:ro
+  company-employee-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    labels:
+      spring-shield.build: ${SHIELD_COMPANY_BUILD:-unbuilt}
+    volumes:
+      - ../shield/data/deploy/${SHIELD_COMPANY_BUILD}.jar:/app/app.jar:ro
+  api-gateway:
+    build: !reset null
+    environment:
+      EUREKA_CLIENT_REGISTRYFETCHINTERVALSECONDS: 5
+      SPRING_CLOUD_LOADBALANCER_CACHE_ENABLED: "false"
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    labels:
+      spring-shield.build: ${SHIELD_GATEWAY_BUILD:-unbuilt}
+    volumes:
+      - ../shield/data/deploy/${SHIELD_GATEWAY_BUILD}.jar:/app/app.jar:ro
+    depends_on:
+      config-server:
+        condition: service_healthy
+        restart: true
+  document-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    labels:
+      spring-shield.build: ${SHIELD_DOCUMENT_BUILD:-unbuilt}
+    volumes:
+      - ../shield/data/deploy/${SHIELD_DOCUMENT_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      ENTERPRISE_IDENTITY_ISSUER: http://localhost:8180/realms/enterprise-it
+      ENTERPRISE_IDENTITY_BACKCHANNEL: http://keycloak:8080/realms/enterprise-it
+      SPRING_SHIELD_CLIENT_ENABLED: "true"
+      SPRING_SHIELD_CLIENT_HOST: https://shield-host:8098
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_DOCUMENT_TOKEN:?Run start-spring-shield.ps1}
+      SPRING_SHIELD_CLIENT_REFRESH: 1s
+      SPRING_SHIELD_CLIENT_REPORT_REQUIRED: "true"
+      SPRING_SHIELD_CLIENT_TIMEOUT: 4s
+      SPRING_SHIELD_PLUGINS_REDIS: "true"
+      SPRING_DATA_REDIS_HOST: shield-redis
+      SPRING_DATA_REDIS_PASSWORD: ${SHIELD_REDIS_PASSWORD:?Run start-spring-shield.ps1}
+      SPRING_DATA_REDIS_TIMEOUT: 2s
+      MANAGEMENT_HEALTH_RABBIT_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/run/shield/trust.p12 -Djavax.net.ssl.trustStorePassword=changeit
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8088; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+      shield-redis:
+        condition: service_started
+  it-support-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_SUPPORT_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      ENTERPRISE_IDENTITY_ISSUER: http://localhost:8180/realms/enterprise-it
+      ENTERPRISE_IDENTITY_BACKCHANNEL: http://keycloak:8080/realms/enterprise-it
+      SPRING_SHIELD_CLIENT_ENABLED: "true"
+      SPRING_SHIELD_CLIENT_HOST: https://shield-host:8098
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_SUPPORT_TOKEN:?Run start-spring-shield.ps1}
+      SPRING_SHIELD_CLIENT_REPORT_REQUIRED: "true"
+      SPRING_SHIELD_CLIENT_REFRESH: 2s
+      SPRING_SHIELD_CLIENT_TIMEOUT: 4s
+      MANAGEMENT_HEALTH_REDIS_ENABLED: "false"
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/run/shield/trust.p12 -Djavax.net.ssl.trustStorePassword=changeit
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8084; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  equipment-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_EQUIPMENT_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_EQUIPMENT_TOKEN:?Run start-spring-shield.ps1}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8082; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  software-access-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_SOFTWARE_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_SOFTWARE_TOKEN:?Run start-spring-shield.ps1}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8083; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  finance-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_FINANCE_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_FINANCE_TOKEN:?Run start-spring-shield.ps1}
+      SUPPLIER_SHIELD_DELIVERY_STATUS: "true"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8087; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  notification-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_NOTIFICATION_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_NOTIFICATION_TOKEN:?Run start-spring-shield.ps1}
+      MANAGEMENT_HEALTH_RABBIT_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8089; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  supplier-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_SUPPLIER_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_SUPPLIER_TOKEN:?Run start-spring-shield.ps1}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8086; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  purchasing-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_PURCHASING_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_PURCHASING_TOKEN:?Run start-spring-shield.ps1}
+      MANAGEMENT_HEALTH_RABBIT_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8085; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  audit-service:
+    build: !reset null
+    image: eclipse-temurin:21-jre
+    working_dir: /app
+    command: ["java", "-jar", "/app/app.jar"]
+    volumes:
+      - ../shield/data/deploy/${SHIELD_AUDIT_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/public-trust.p12:/run/shield/trust.p12:ro
+    environment:
+      <<: *shield-client-environment
+      SPRING_SHIELD_CLIENT_TOKEN: ${SHIELD_AUDIT_TOKEN:?Run start-spring-shield.ps1}
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8090; printf 'GET /actuator/health HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3; read -r status <&3; [[ $$status == *' 200 '* ]]"]
+    depends_on:
+      shield-host:
+        condition: service_started
+  shield-host:
+    labels:
+      spring-shield.build: ${SHIELD_HOST_BUILD:-unbuilt}
+    image: eclipse-temurin:21-jre
+    command: ["java", "-jar", "/app/app.jar"]
+    environment:
+      SHIELD_ADMIN_TOKEN: ${SHIELD_ADMIN_TOKEN:?Run start-spring-shield.ps1}
+      SPRING_SHIELD_HOST_APPLICATION_TOKEN: ${SHIELD_APPLICATION_TOKEN}
+      SPRING_SHIELD_HOST_DOCUMENT_TOKEN: ${SHIELD_DOCUMENT_TOKEN}
+      SPRING_SHIELD_HOST_SUPPORT_TOKEN: ${SHIELD_SUPPORT_TOKEN}
+      SPRING_SHIELD_HOST_EQUIPMENT_TOKEN: ${SHIELD_EQUIPMENT_TOKEN}
+      SPRING_SHIELD_HOST_AUDIT_TOKEN: ${SHIELD_AUDIT_TOKEN}
+      SPRING_SHIELD_HOST_PURCHASING_TOKEN: ${SHIELD_PURCHASING_TOKEN}
+      SPRING_SHIELD_HOST_SUPPLIER_TOKEN: ${SHIELD_SUPPLIER_TOKEN}
+      SPRING_SHIELD_HOST_NOTIFICATION_TOKEN: ${SHIELD_NOTIFICATION_TOKEN}
+      SPRING_SHIELD_HOST_FINANCE_TOKEN: ${SHIELD_FINANCE_TOKEN}
+      SPRING_SHIELD_HOST_SOFTWARE_TOKEN: ${SHIELD_SOFTWARE_TOKEN}
+      GROQ_API_KEY: ${GROQ_API_KEY:?The Investigator .env needs GROQ_API_KEY}
+      SPRING_SHIELD_HOST_GROQ_MODEL: ${SHIELD_DRAFT_MODEL:-openai/gpt-oss-20b}
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_SSL_KEY_STORE: file:/run/shield/identity.p12
+      SERVER_SSL_KEY_STORE_PASSWORD: ${SHIELD_TLS_PASSWORD}
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/shield
+      SPRING_SHIELD_HOST_LIFECYCLE_FILE: /data/service-lifecycle.json
+      SPRING_SHIELD_INVESTIGATION_ENABLED: "true"
+      SPRING_RABBITMQ_HOST: shield-case-broker
+      SPRING_RABBITMQ_USERNAME: shield
+      SPRING_RABBITMQ_PASSWORD: ${SHIELD_BROKER_PASSWORD:?Run start-spring-shield.ps1}
+    volumes:
+      - ../shield/data/deploy/${SHIELD_HOST_BUILD}.jar:/app/app.jar:ro
+      - ../shield/data/tls/identity.p12:/run/shield/identity.p12:ro
+      - ../shield/data/live:/data
+    ports:
+      - "127.0.0.1:8098:8098"
+    depends_on:
+      shield-case-broker:
+        condition: service_healthy
+  investigator-worker:
+    image: ${SHIELD_WORKER_IMAGE:-spring-shield/worker:local}
+    # Compose starts the broker first. Do not autostart this worker on its own.
+    restart: "on-failure:3"
+    environment:
+      GROQ_API_KEY: ${GROQ_API_KEY:?The Investigator .env needs GROQ_API_KEY}
+      INVESTIGATOR_MODEL: ${INVESTIGATOR_MODEL:-openai/gpt-oss-120b}
+      SHIELD_REVIEWER_MODEL: ${SHIELD_REVIEWER_MODEL:-openai/gpt-oss-120b}
+      SHIELD_BROKER_PASSWORD: ${SHIELD_BROKER_PASSWORD:?Run start-spring-shield.ps1}
+      SHIELD_BROKER_HOST: shield-case-broker
+    volumes:
+      - ../agents/investigator/runtime:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import time; from pathlib import Path; assert time.time() - float(Path('/tmp/shield-worker-heartbeat').read_text()) < 360"]
+      interval: 5s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
+    depends_on:
+      shield-case-broker:
+        condition: service_healthy
+  shield-redis:
+    image: redis:7.4-alpine
+    environment:
+      REDIS_PASSWORD: ${SHIELD_REDIS_PASSWORD:?Run start-spring-shield.ps1}
+    command: ["sh", "-ec", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - shield-rate-data:/data
+  shield-case-broker:
+    image: rabbitmq:4.2
+    environment:
+      RABBITMQ_DEFAULT_USER: shield
+      RABBITMQ_DEFAULT_PASS: ${SHIELD_BROKER_PASSWORD:?Run start-spring-shield.ps1}
+    ports:
+      - "127.0.0.1:5679:5672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    volumes:
+      - shield-case-data:/var/lib/rabbitmq
+volumes:
+  shield-rate-data:
+  shield-case-data:

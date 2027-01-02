@@ -1,0 +1,121 @@
+[
+  {
+    "id": "VEN-LIST",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.list",
+    "label": "List company suppliers",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing",
+        "finance"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-CREATE",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.create",
+    "label": "Create company suppliers",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-ORDERS",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.orders",
+    "label": "List orders for a company supplier",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing",
+        "finance"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-DELIVERIES",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.delivery-list",
+    "label": "List company deliveries",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-DELIVERED",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.delivery-status",
+    "label": "Check completion of a company order",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing",
+        "finance"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-RECEIPT-ROLE",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-receipt",
+    "label": "Receipt recording roles",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "purchasing"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "VEN-RECEIPT-SUPPLIER",
+    "version": 1,
+    "service": "supplier-service",
+    "action": "supplier.record-receipt",
+    "label": "Supplier matches the purchase order",
+    "check": {
+      "field": "supplier_matches_order",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

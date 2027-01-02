@@ -1,0 +1,92 @@
+@if(detail();as entry){
+  @if(selected();as service){
+  <button type="button" class="service-back" (click)="close.emit()">Back to services</button>
+  <article class="service-detail" aria-labelledby="service-detail-title">
+    <header class="detail-header">
+      <div>
+        <p>{{label(service.application)}}</p>
+        <h1 id="service-detail-title" tabindex="-1">{{label(service.service)}}</h1>
+        <span class="service-status" [attr.data-status]="service.status"><i></i>{{states[service.status]}}</span>
+      </div>
+      <button type="button" class="primary" [disabled]="busy()" (click)="addRule.emit(service.service)">Add rule</button>
+    </header>
+    <dl class="service-facts">
+      <div><dt>Last seen</dt><dd>{{service.lastSeen ? (service.lastSeen|date:'medium') : 'Never seen'}}</dd></div>
+      <div><dt>Active rules</dt><dd>{{service.activeRules}} of {{service.rules}}</dd></div>
+      <div><dt>Recorded blocks in 7 days</dt><dd>{{service.recentBlocks}}</dd></div>
+    </dl>
+    <p class="service-explanation">{{service.statusDetail}}</p>
+    @if(isStale()){<p class="directory-alert" role="alert">Couldn’t refresh the status. Showing the last check.</p>}
+    @if(service.status!=='connected'){
+      <section class="reconnect-panel" aria-labelledby="reconnect-detail">
+        <h2 id="reconnect-detail">{{service.status==='crashed'?'Recover this service':'Reconnect this service'}}</h2>
+        <p>{{service.status==='crashed'?'Open the service logs to check why it exited. Restart it in Docker Desktop after fixing the cause.':'Check that the service is running. Start it in Docker Desktop if it is stopped.'}}</p>
+        <p>If it’s running, ask the application owner to verify its Shield address and connection key. Shield will update this page once the service checks in.</p>
+        <details><summary>Connection settings</summary>
+          <p>The service name is <code>{{service.service}}</code>. Check <code>SPRING_SHIELD_CLIENT_HOST</code> and <code>SPRING_SHIELD_CLIENT_TOKEN</code> in its configuration.</p>
+          @if(identityHints[service.service];as key){<p>In this project the key comes from <code>{{key}}</code> in <code>shield/.env</code>.</p>}
+        </details>
+        <button type="button" [disabled]="busy()" (click)="refresh.emit()">Check connection</button>
+      </section>
+    }
+    <div class="service-detail-grid">
+      <section class="detail-section" aria-labelledby="service-rules-heading">
+        <h2 id="service-rules-heading">Rules for this service</h2>
+        @for(rule of entry.rules;track rule.id){
+          <div class="service-list-row">
+            <div><strong>{{rule.label}}</strong><small>{{actionLabel(rule.action)}}</small></div>
+            <span class="service-status" [attr.data-status]="rule.enabled?'connected':'paused'">{{rule.enabled?'Active':'Paused'}}</span>
+          </div>
+        } @empty {<p>No rules apply to this service yet. Use Add rule to start.</p>}
+      </section>
+      <section class="detail-section" aria-labelledby="service-blocks-heading">
+        <h2 id="service-blocks-heading">Recent blocks</h2>
+        @for(block of entry.recentBlocks;track block.result.incidentId){
+          <div class="service-list-row">
+            <div><strong>{{actionLabel(block.context.action)}}</strong><small>{{block.recordedAt|date:'medium'}}</small></div>
+            <button type="button" [id]="'open-'+block.result.incidentId" [disabled]="busy()" (click)="openBlock.emit(block)">Open report</button>
+          </div>
+        } @empty {<p>Shield has no saved blocks for this service.</p>}
+      </section>
+    </div>
+  </article>
+  }
+} @else {
+<div class="service-directory">
+  @if(directory();as data){
+    <div class="directory-toolbar">
+      <div>
+        <strong>{{count().connected}} of {{count().total}} services connected</strong>
+        <p>Checked {{data.checkedAt|date:'medium'}}. Updates every 10 seconds.</p>
+      </div>
+      <button type="button" (click)="manageKeys.emit()" [disabled]="busy()">Manage connection keys</button>
+    </div>
+    @if(isStale()){<p class="directory-alert" role="alert">Couldn’t refresh the status. Showing the last check.</p>}
+    @for(group of groups();track group.application){
+      <section class="application-group" [attr.aria-labelledby]="'group-'+group.application">
+        <h2 [id]="'group-'+group.application">{{label(group.application)}}</h2>
+        <div class="service-cards">
+          @for(service of group.items;track service.service){
+            <article class="service-card">
+              <div class="service-card-heading">
+                <h3><button type="button" class="service-link" [disabled]="busy()" (click)="open.emit(service.service)">{{label(service.service)}}</button></h3>
+                <span class="service-status" [attr.data-status]="service.status"><i></i>{{states[service.status]}}</span>
+              </div>
+              <p class="last-seen">Last seen <time [attr.datetime]="service.lastSeen">{{service.lastSeen ? (service.lastSeen|date:'medium') : 'Never'}}</time></p>
+              <dl class="service-card-counts">
+                <div><dt>Active rules</dt><dd>{{service.activeRules}}</dd></div>
+                <div><dt>Recorded blocks in 7 days</dt><dd>{{service.recentBlocks}}</dd></div>
+              </dl>
+              <button type="button" class="service-card-action" [disabled]="busy()" (click)="open.emit(service.service)">
+                {{service.status==='connected'?'View service':'How to reconnect'}}
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+              </button>
+            </article>
+          }
+        </div>
+      </section>
+    } @empty {<p class="directory-empty">No services are registered yet. Manage connection keys to register one.</p>}
+  } @else if(busy()) {<p class="directory-empty" role="status">Loading services…</p>}
+  @else {<p class="directory-empty">Service status is unavailable. Refresh to try again.</p>}
+</div>
+}

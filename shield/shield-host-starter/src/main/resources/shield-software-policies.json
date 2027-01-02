@@ -1,0 +1,108 @@
+[
+  {
+    "id": "SW-LIST-ADMIN",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.list",
+    "label": "View company software requests",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-REQUEST-ROLES",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.create.request",
+    "label": "Request software for yourself",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-MINE-ROLES",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.reported.mine",
+    "label": "View your software requests",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-ACCESS-ADMIN",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.record-access",
+    "label": "Record a software access grant",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-REVOKE-ADMIN",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.record-revocation",
+    "label": "Record a software access revocation",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "SW-REVOKE-APPROVED",
+    "version": 1,
+    "service": "software-access-service",
+    "action": "software.record-revocation",
+    "label": "Request approved before revocation",
+    "check": {
+      "field": "request_status",
+      "operator": "eq",
+      "value": "APPROVED"
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]

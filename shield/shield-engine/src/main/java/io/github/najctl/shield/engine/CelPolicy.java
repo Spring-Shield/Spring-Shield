@@ -71,6 +71,12 @@ public record CelPolicy(Map<String,String> inputs, int windowSeconds,
     }
 
     public boolean blocks(Context context, Rule rule, Map<String,Plugin> plugins) throws Exception {
+        return evaluate(context, rule, plugins).blocked();
+    }
+
+    record Result(boolean blocked, Long requestCount) {}
+
+    Result evaluate(Context context, Rule rule, Map<String,Plugin> plugins) throws Exception {
         Map<String,Object> facts=new HashMap<>();
         for (var entry:inputs.entrySet()) {
             if (COUNT.equals(entry.getKey())) continue;
@@ -83,12 +89,14 @@ public record CelPolicy(Map<String,String> inputs, int windowSeconds,
             if (!valid) throw new IllegalStateException("Invalid plugin output");
             facts.put(entry.getKey(),value);
         }
+        Long observedCount = null;
         if (countWhen!=null) {
             boolean applicable=(Boolean)countWhen.eval(facts);
             Object count=applicable?plugins.get(COUNT).read(context,rule,windowSeconds):0L;
             if (!(count instanceof Long n) || n<0 || (applicable && n==0)) throw new IllegalStateException("Bad count");
-            facts.put(COUNT,count);
+            facts.put(COUNT, count);
+            if (applicable) observedCount = n;
         }
-        return (Boolean)deny.eval(facts);
+        return new Result((Boolean)deny.eval(facts), observedCount);
     }
 }

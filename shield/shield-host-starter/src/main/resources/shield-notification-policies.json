@@ -1,0 +1,60 @@
+[
+  {
+    "id": "NOT-INBOX-ROLES",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.view-mine",
+    "label": "View your notification inbox",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-READ-ROLES",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.mark-read",
+    "label": "Mark your notification as read",
+    "check": {
+      "field": "roles",
+      "operator": "any",
+      "value": [
+        "company-admin",
+        "employee",
+        "technician",
+        "purchasing",
+        "finance",
+        "auditor",
+        "hr"
+      ]
+    },
+    "enabled": true,
+    "adjustable": false
+  },
+  {
+    "id": "NOT-SEND-RECIPIENT",
+    "version": 1,
+    "service": "notification-service",
+    "action": "notifications.send",
+    "label": "Recipient is in the same company",
+    "check": {
+      "field": "recipient_in_company",
+      "operator": "eq",
+      "value": true
+    },
+    "enabled": true,
+    "adjustable": false
+  }
+]
